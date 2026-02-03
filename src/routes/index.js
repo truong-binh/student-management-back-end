@@ -11,7 +11,7 @@ export default function routes(app) {
     app.use('/api/attendance', attendanceRoute)
     app.use('/api/assignments', assignmentRoute)
     app.use('/api/submissions', submissionRoute)
-    app.use('/api', testRoute)
+    app.use('/api/test', testRoute)
 
 
     app.get('/', (req, res) => {

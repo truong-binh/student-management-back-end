@@ -10,7 +10,7 @@ const router = Router()
  *       200:
  *         description: OK
  */
-router.get('/test', (req, res) => {
+router.get('/', (req, res) => {
     res.json({ ok: true })
 })
 

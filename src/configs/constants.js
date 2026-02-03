@@ -94,6 +94,8 @@ export const MAIL_FROM_ADDRESS =
   process.env.MAIL_FROM_ADDRESS || MAIL_USERNAME
 export const MAIL_FROM_NAME =
   process.env.MAIL_FROM_NAME || APP_NAME
+export const PORT =
+    Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
     assert(MAIL_HOST, assertMsg('MAIL_HOST'))
