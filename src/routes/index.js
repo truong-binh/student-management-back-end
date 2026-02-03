@@ -1,9 +1,24 @@
-import admin from './admin'
-import user from './user'
+import authRoute from './auth.route'
+import courseRoute from './course.route'
+import attendanceRoute from './attendance.route'
+import assignmentRoute from './assignment.route'
+import submissionRoute from './submission.route'
+import testRoute from './test.route'
 
-function route(app) {
-    app.use('/admin', admin),
-    app.use('/user', user)
+export default function routes(app) {
+    app.use('/api/auth', authRoute)
+    app.use('/api/courses', courseRoute)
+    app.use('/api/attendance', attendanceRoute)
+    app.use('/api/assignments', assignmentRoute)
+    app.use('/api/submissions', submissionRoute)
+    app.use('/api', testRoute)
+
+
+    app.get('/', (req, res) => {
+        res.json({
+            status: 'ok',
+            message: 'Student Management API is running',
+        })
+    })
 }
 
-export default route

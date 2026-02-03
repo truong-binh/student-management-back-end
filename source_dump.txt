@@ -1,0 +1,1335 @@
+# ==================================================
+# Path: D:\CODE\manage student\student-management-back-end
+# Detected tech: javascript, python, typescript
+# ==================================================
+
+## DIRECTORY STRUCTURE
+```
+student-management-back-end/
+├── .git/
+├── node_modules/
+├── private/
+│   ├── cache/
+│   │   └── .gitkeep
+│   └── logs/
+├── public/
+│   ├── express.png
+│   ├── favicon.ico
+│   └── favicon.png
+├── src/
+│   ├── app/
+│   │   ├── controllers/
+│   │   │   ├── assignment.controller.js
+│   │   │   ├── attendance.controller.js
+│   │   │   ├── auth.controller.js
+│   │   │   ├── course.controller.js
+│   │   │   └── submission.controller.js
+│   │   ├── middleware/
+│   │   │   ├── auth.middleware.js
+│   │   │   └── role.middleware.js
+│   │   ├── requests/
+│   │   └── services/
+│   │       ├── assignment.service.js
+│   │       ├── attendance.service.js
+│   │       ├── auth.service.js
+│   │       ├── course.service.js
+│   │       ├── notification.service.js
+│   │       ├── submission.service.js
+│   │       └── user.service.js
+│   ├── configs/
+│   │   ├── constants.js
+│   │   ├── index.js
+│   │   ├── joi.config.js
+│   │   ├── mail-transporter.js
+│   │   ├── mongodb.js
+│   │   └── swagger.js
+│   ├── handlers/
+│   │   ├── cors.handler.js
+│   │   ├── error.handler.js
+│   │   ├── form-data.handler.js
+│   │   ├── http-request.handler.js
+│   │   ├── not-found.handler.js
+│   │   ├── rate-limit.handler.js
+│   │   └── response.handler.js
+│   ├── models/
+│   │   ├── assignment.js
+│   │   ├── attendance.js
+│   │   ├── course-student.js
+│   │   ├── course.js
+│   │   ├── file.js
+│   │   ├── notification.js
+│   │   ├── submission.js
+│   │   └── user.js
+│   ├── routes/
+│   │   ├── assignment.route.js
+│   │   ├── attendance.route.js
+│   │   ├── auth.route.js
+│   │   ├── course.route.js
+│   │   ├── index.js
+│   │   ├── submission.route.js
+│   │   └── test.route.js
+│   ├── tasks/
+│   │   └── index.js
+│   ├── utils/
+│   │   ├── classes/
+│   │   │   ├── async-validate.js
+│   │   │   ├── file-upload.js
+│   │   │   └── index.js
+│   │   └── helpers/
+│   │       ├── async.helper.js
+│   │       ├── error.helper.js
+│   │       ├── index.js
+│   │       ├── mixins.helper.js
+│   │       ├── token.helper.js
+│   │       └── validate.helper.js
+│   ├── index.js
+│   └── main.js
+├── .babelrc
+├── .editorconfig
+├── .env
+├── .env.example
+├── .eslintrc
+├── .gitignore
+├── .prettierrc
+├── README.md
+├── jsconfig.json
+├── nodemon.json
+├── package-lock.json
+├── package.json
+└── source_dump.txt
+```
+
+## FILE CONTENTS
+
+### src\index.js
+```js
+import express from 'express'
+import path from 'path'
+import serveFavicon from 'serve-favicon'
+import helmet from 'helmet'
+
+import { APP_DEBUG, NODE_ENV, PUBLIC_DIR } from './configs'
+
+import { jsonify } from './handlers/response.handler'
+export * from './configs/joi.config'
+import corsHandler from './handlers/cors.handler'
+import httpRequestHandler from './handlers/http-request.handler'
+import limiter from './handlers/rate-limit.handler'
+import notFoundHandler from './handlers/not-found.handler'
+
+import errorHandler from './handlers/error.handler'
+
+import routes from './routes'
+
+import swaggerUi from 'swagger-ui-express'
+import swaggerSpec from './configs/swagger'
+
+
+function createApp() {
+    const app = express()
+
+    // ===== Response helper =====
+    app.response.jsonify = jsonify
+
+    // ===== App config =====
+    app.set('env', NODE_ENV)
+    app.set('trust proxy', 1)
+
+    // ===== Middleware =====
+    app.use(corsHandler)
+
+    if (APP_DEBUG) {
+        app.use(httpRequestHandler)
+    }
+
+    app.use(serveFavicon(path.join(PUBLIC_DIR, 'favicon.ico')))
+    app.use('/static', express.static(PUBLIC_DIR))
+
+    app.use(limiter)
+    app.use(helmet())
+
+    app.use(express.json())
+    app.use(express.urlencoded({ extended: true }))
+
+    // Swagger
+
+    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec))
+
+    // ===== Routes =====
+    routes(app)
+
+    // ===== Not found =====
+    app.use(notFoundHandler)
+
+    // ===== Error handler =====
+    app.use(errorHandler)
+
+    return app
+}
+
+export default createApp
+
+```
+
+### src\main.js
+```js
+import sourceMapSupport from 'source-map-support'
+import { spawn } from 'child_process'
+import createApp from '.'
+import { mongodb } from './configs'
+import executeScheduledTasks from './tasks'
+import { getInterfaceIp } from './utils/helpers'
+
+// Enable source maps
+sourceMapSupport.install()
+
+const host = process.env.HOST || '0.0.0.0'
+const port = parseInt(process.env.PORT, 10) || 5000
+
+async function bootstrap() {
+    try {
+    // Connect DB FIRST
+        await mongodb.connect()
+        console.log('✅ Database connection successful!')
+
+        const app = createApp()
+
+        app.listen(port, host, async () => {
+            let displayHostname = host
+
+            if (['0.0.0.0', '::'].includes(host)) {
+                displayHostname =
+          host === '0.0.0.0'
+              ? await getInterfaceIp('IPv4')
+              : await getInterfaceIp('IPv6')
+            }
+
+            if (displayHostname.includes(':')) {
+                displayHostname = `[${displayHostname}]`
+            }
+
+            console.log(
+                `🚀 Server running at http://${displayHostname}:${port} (${app.settings.env})`
+            )
+        })
+
+        // Scheduled tasks
+        executeScheduledTasks()
+    } catch (error) {
+        console.error('❌ Failed to start server:', error)
+        process.exit(1)
+    }
+}
+
+bootstrap()
+
+// ESLint auto fix (optional)
+if (process.env.__ESLINT__ === 'true') {
+    const eslintProcess = spawn(
+        'npm',
+        ['run', 'lint:fix', '--silent'],
+        { stdio: 'inherit', shell: true }
+    )
+
+    eslintProcess.on('close', (code) => {
+        if (code !== 0) process.exit(1)
+    })
+}
+
+```
+
+### src\app\controllers\assignment.controller.js
+```js
+
+```
+
+### src\app\controllers\attendance.controller.js
+```js
+
+```
+
+### src\app\controllers\auth.controller.js
+```js
+
+```
+
+### src\app\controllers\course.controller.js
+```js
+
+```
+
+### src\app\controllers\submission.controller.js
+```js
+
+```
+
+### src\app\middleware\auth.middleware.js
+```js
+
+```
+
+### src\app\middleware\role.middleware.js
+```js
+
+```
+
+### src\app\services\assignment.service.js
+```js
+
+```
+
+### src\app\services\attendance.service.js
+```js
+
+```
+
+### src\app\services\auth.service.js
+```js
+
+```
+
+### src\app\services\course.service.js
+```js
+
+```
+
+### src\app\services\notification.service.js
+```js
+
+```
+
+### src\app\services\submission.service.js
+```js
+
+```
+
+### src\app\services\user.service.js
+```js
+
+```
+
+### src\configs\constants.js
+```js
+import path from 'path'
+import short from 'short-uuid'
+import dotenv from 'dotenv'
+import assert from 'assert'
+import _ from 'lodash'
+
+// =====================
+// HELPER
+// =====================
+const assertMsg = (key) =>
+    `Missing ${key}. Please configure it before running the application.`
+
+// =====================
+// DIRECTORY
+// =====================
+export const SOURCE_DIR = path.dirname(__dirname)
+export const APP_DIR = path.dirname(SOURCE_DIR)
+
+export const PUBLIC_DIR = path.join(APP_DIR, 'public')
+export const PRIVATE_DIR = path.join(APP_DIR, 'private')
+export const LOG_DIR = path.join(PRIVATE_DIR, 'logs')
+export const CACHE_DIR = path.join(PRIVATE_DIR, 'cache')
+export const BACKUP_DIR = path.join(PRIVATE_DIR, 'backup')
+
+// =====================
+// ENV
+// =====================
+export const APP_ENV = {
+    PRODUCTION: 'production',
+    DEVELOPMENT: 'development',
+}
+
+export const NODE_ENV = Object.values(APP_ENV).includes(process.env.NODE_ENV)
+    ? process.env.NODE_ENV
+    : APP_ENV.DEVELOPMENT
+
+dotenv.config({
+    path: [
+        path.join(APP_DIR, `.env.${NODE_ENV}`),
+        path.join(APP_DIR, '.env'),
+    ],
+})
+
+export const APP_DEBUG = NODE_ENV === APP_ENV.DEVELOPMENT
+
+// =====================
+// APP CONFIG
+// =====================
+export const APP_NAME = process.env.APP_NAME
+assert(!_.isEmpty(APP_NAME), assertMsg('APP_NAME'))
+
+export const APP_URL_API = process.env.APP_URL_API
+assert(!_.isEmpty(APP_URL_API), assertMsg('APP_URL_API'))
+
+export const APP_URL_CLIENT = process.env.APP_URL_CLIENT
+assert(!_.isEmpty(APP_URL_CLIENT), assertMsg('APP_URL_CLIENT'))
+
+// =====================
+// AUTH / SECURITY
+// =====================
+export const SECRET_KEY = process.env.SECRET_KEY
+assert(!_.isEmpty(SECRET_KEY), assertMsg('SECRET_KEY'))
+
+export const JWT_SECRET = process.env.JWT_SECRET
+assert(!_.isEmpty(JWT_SECRET), assertMsg('JWT_SECRET'))
+
+export const LOGIN_EXPIRE_IN = process.env.LOGIN_EXPIRE_IN || '7d'
+
+export const REQUESTS_LIMIT_PER_MINUTE =
+  parseInt(process.env.REQUESTS_LIMIT_PER_MINUTE, 10) || 100
+
+export const TOKEN_TYPE = {
+    USER_AUTHORIZATION: 'USER_AUTHORIZATION',
+    ADMIN_AUTHORIZATION: 'ADMIN_AUTHORIZATION',
+}
+
+// =====================
+// DATABASE (MongoDB Atlas)
+// =====================
+export const MONGODB_URI = process.env.MONGODB_URI
+assert(!_.isEmpty(MONGODB_URI), assertMsg('MONGODB_URI'))
+
+// =====================
+// MAIL CONFIG (ENABLE / DISABLE)
+// =====================
+export const MAIL_ENABLED = process.env.MAIL_ENABLED === 'true'
+
+export const MAIL_HOST = process.env.MAIL_HOST || null
+export const MAIL_PORT = process.env.MAIL_PORT || null
+export const MAIL_SECURE = process.env.MAIL_SECURE === 'true'
+export const MAIL_USERNAME = process.env.MAIL_USERNAME || null
+export const MAIL_PASSWORD = process.env.MAIL_PASSWORD || null
+export const MAIL_FROM_ADDRESS =
+  process.env.MAIL_FROM_ADDRESS || MAIL_USERNAME
+export const MAIL_FROM_NAME =
+  process.env.MAIL_FROM_NAME || APP_NAME
+
+if (MAIL_ENABLED) {
+    assert(MAIL_HOST, assertMsg('MAIL_HOST'))
+    assert(MAIL_PORT, assertMsg('MAIL_PORT'))
+    assert(MAIL_USERNAME, assertMsg('MAIL_USERNAME'))
+    assert(MAIL_PASSWORD, assertMsg('MAIL_PASSWORD'))
+}
+
+// =====================
+// URL HELPER
+// =====================
+export const LINK_STATIC_URL = `${APP_URL_API}/static/`
+export const LINK_RESET_PASSWORD_URL = `${APP_URL_CLIENT}/reset-password`
+export const LINK_VERIFY_EMAIL_URL = `${APP_URL_CLIENT}/verify-email`
+
+// =====================
+// OTHER
+// =====================
+export const MAX_STRING_SIZE = 255
+export const UUID_TRANSLATOR = short()
+
+export const STATUS_DEFAULT_MESSAGE = {
+    401: 'Vui lòng đăng nhập để tiếp tục.',
+    403: 'Xin lỗi, bạn không được phép truy cập.',
+    404: 'Đường dẫn không tồn tại.',
+    429: 'Có quá nhiều yêu cầu. Vui lòng thử lại sau.',
+    500: 'Đã xảy ra lỗi. Vui lòng thử lại sau.',
+}
+
+// =====================
+// REGEX VALIDATION
+// =====================
+export const VALIDATE_PHONE_REGEX = /^(0[235789])[0-9]{8}$/
+export const VALIDATE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export const VALIDATE_PASSWORD_REGEX =
+  /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[\W_])/
+export const VALIDATE_FULL_NAME_REGEX = /^[a-zA-ZÀ-ỹ ]+$/
+
+```
+
+### src\configs\index.js
+```js
+export * from './constants'
+
+export {default as mongodb} from './mongodb'
+export {default as mailTransporter} from './mail-transporter'
+export * from './joi.config'
+```
+
+### src\configs\joi.config.js
+```js
+export const JOI_DEFAULT_OPTIONS = {
+    abortEarly: false,
+    allowUnknown: true,
+    stripUnknown: true,
+}
+
+```
+
+### src\configs\mail-transporter.js
+```js
+import nodeMailer from 'nodemailer'
+import {MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_SECURE} from '@/configs'
+
+const mailTransporter = nodeMailer.createTransport({
+    host: MAIL_HOST,
+    port: MAIL_PORT,
+    secure: MAIL_SECURE,
+    auth: {
+        user: MAIL_USERNAME,
+        pass: MAIL_PASSWORD,
+    },
+    tls: {
+        rejectUnauthorized: false,
+    },
+})
+
+export default mailTransporter
+
+```
+
+### src\configs\mongodb.js
+```js
+import mongoose from 'mongoose'
+import { MONGODB_URI } from './constants'
+
+const mongodb = {
+    connect: async () => {
+        try {
+            await mongoose.connect(MONGODB_URI)
+            console.log('✅ MongoDB connected')
+        } catch (error) {
+            console.error('❌ MongoDB connection failed:', error.message)
+            process.exit(1)
+        }
+    },
+}
+
+export default mongodb
+
+```
+
+### src\configs\swagger.js
+```js
+import swaggerJsdoc from 'swagger-jsdoc'
+import path from 'path'
+
+const options = {
+    definition: {
+        openapi: '3.0.0',
+        info: {
+            title: 'Student Management API',
+            version: '1.0.0',
+        },
+        servers: [
+            {
+                url: 'http://localhost:5000',
+            },
+        ],
+    },
+
+    // ❗ QUAN TRỌNG
+    apis: [
+        path.resolve('src/routes/*.js'),
+    ],
+}
+
+const swaggerSpec = swaggerJsdoc(options)
+
+export default swaggerSpec
+
+```
+
+### src\handlers\cors.handler.js
+```js
+import cors from 'cors'
+import { APP_URL_CLIENT } from '@/configs'
+
+export default cors({
+    origin: APP_URL_CLIENT,
+    credentials: true,
+})
+
+```
+
+### src\handlers\error.handler.js
+```js
+export default function errorHandler(err, req, res, next) {
+    console.error(err)
+    res.status(err.status || 500).json({
+        success: false,
+        message: err.message || 'Internal Server Error',
+    })
+}
+```
+
+### src\handlers\form-data.handler.js
+```js
+import _ from 'lodash'
+import {FileUpload} from '../utils/classes'
+
+function formDataHandler(req, res, next) {
+    const files = req.files
+
+    if (files) {
+        for (let file of files) {
+            const fieldname = file.fieldname
+            file = new FileUpload(file)
+
+            if (_.isUndefined(req.body[fieldname])) {
+                req.body[fieldname] = file
+            } else {
+                if (_.isArray(req.body[fieldname])) {
+                    req.body[fieldname].push(file)
+                } else {
+                    req.body[fieldname] = [req.body[fieldname], file]
+                }
+            }
+        }
+
+        delete req.files
+    }
+
+    next()
+}
+
+export default formDataHandler
+
+```
+
+### src\handlers\http-request.handler.js
+```js
+import moment from 'moment'
+import chalk from 'chalk'
+import ms from 'ms'
+import bytes from 'bytes'
+
+function httpRequestHandler(req, res, next) {
+    const currentUrl = req.originalUrl
+    req._startTime = moment()
+    const end = res.end
+    res.end = function (...args) {
+        let endTime = moment()
+        let processTime = endTime.diff(req._startTime, 'ms')
+        res.end = end
+        res.end(...args)
+
+        endTime = endTime.format('YYYY-MM-DD HH:mm:ss')
+        processTime = ms(processTime)
+        const byteLength = bytes(parseInt(res.get('content-length'), 10) || 0)
+        const status = res.statusCode
+
+        const msg = `[${endTime}] ${req.method} ${currentUrl} ${status} - ${byteLength} - ${processTime}`
+
+        if (status < 400) {
+            console.info(chalk.green(msg))
+        } else if (status < 500) {
+            console.warn(chalk.yellow(msg))
+        } else {
+            console.error(chalk.red(msg))
+        }
+    }
+
+    next()
+}
+
+export default httpRequestHandler
+
+```
+
+### src\handlers\not-found.handler.js
+```js
+import {abort} from '@/utils/helpers'
+
+function notFoundHandler() {
+    abort(404)
+}
+
+export default notFoundHandler
+
+```
+
+### src\handlers\rate-limit.handler.js
+```js
+import {rateLimit} from 'express-rate-limit'
+import {REQUESTS_LIMIT_PER_MINUTE} from '@/configs'
+import {abort} from '@/utils/helpers'
+
+const limiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: REQUESTS_LIMIT_PER_MINUTE,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: () => abort(429),
+})
+
+export default limiter
+
+```
+
+### src\handlers\response.handler.js
+```js
+export function jsonify(data = null, message = 'OK') {
+    return {
+        success: true,
+        message,
+        data,
+    }
+}
+
+```
+
+### src\models\assignment.js
+```js
+const mongoose = require('mongoose')
+
+const AssignmentSchema = new mongoose.Schema({
+    course: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Course'
+    },
+    week: Number,
+    title: String,
+    description: String,
+    type: {
+        type: String,
+        enum: ['HOMEWORK', 'QUIZ', 'PRACTICE']
+    },
+    dueDate: Date,
+    maxScore: Number
+}, { timestamps: true })
+
+module.exports = mongoose.model('Assignment', AssignmentSchema)
+
+```
+
+### src\models\attendance.js
+```js
+const mongoose = require('mongoose')
+
+const AttendanceSchema = new mongoose.Schema({
+    course: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Course'
+    },
+    student: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    },
+    status: {
+        type: String,
+        enum: ['PRESENT', 'ABSENT']
+    },
+    recordedAt: {
+        type: Date,
+        default: Date.now
+    }
+})
+
+module.exports = mongoose.model('Attendance', AttendanceSchema)
+
+```
+
+### src\models\course-student.js
+```js
+const mongoose = require('mongoose')
+
+const CourseStudentSchema = new mongoose.Schema({
+    course: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Course',
+        required: true
+    },
+    student: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        required: true
+    },
+    joinedAt: {
+        type: Date,
+        default: Date.now
+    }
+})
+
+CourseStudentSchema.index(
+    { course: 1, student: 1 },
+    { unique: true }
+)
+
+module.exports = mongoose.model('CourseStudent', CourseStudentSchema)
+
+```
+
+### src\models\course.js
+```js
+const mongoose = require('mongoose')
+
+const CourseSchema = new mongoose.Schema({
+    courseCode: String,
+    courseName: String,
+    semester: String,
+    credits: Number,
+    lecturer: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    }
+}, { timestamps: true })
+
+module.exports = mongoose.model('Course', CourseSchema)
+
+```
+
+### src\models\file.js
+```js
+const mongoose = require('mongoose')
+
+const FileSchema = new mongoose.Schema({
+    submission: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Submission'
+    },
+    fileName: String,
+    fileType: String,
+    fileSize: Number,
+    uploadedAt: {
+        type: Date,
+        default: Date.now
+    }
+})
+
+module.exports = mongoose.model('File', FileSchema)
+
+```
+
+### src\models\notification.js
+```js
+const mongoose = require('mongoose')
+
+const NotificationSchema = new mongoose.Schema({
+    user: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    },
+    title: String,
+    message: String,
+    isRead: {
+        type: Boolean,
+        default: false
+    }
+}, { timestamps: true })
+
+module.exports = mongoose.model('Notification', NotificationSchema)
+
+```
+
+### src\models\submission.js
+```js
+const mongoose = require('mongoose')
+
+const SubmissionSchema = new mongoose.Schema({
+    assignment: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Assignment'
+    },
+    student: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    },
+    submittedAt: Date,
+    status: {
+        type: String,
+        enum: ['NOT_SUBMITTED', 'SUBMITTED', 'LATE', 'GRADED'],
+        default: 'NOT_SUBMITTED'
+    },
+    score: Number,
+    aiFeedback: String,
+    gradedAt: Date
+}, { timestamps: true })
+
+SubmissionSchema.index({ assignment: 1, student: 1 }, { unique: true })
+
+module.exports = mongoose.model('Submission', SubmissionSchema)
+
+```
+
+### src\models\user.js
+```js
+const mongoose = require('mongoose')
+
+const UserSchema = new mongoose.Schema({
+    userCode: { type: String, unique: true },
+    email: { type: String, unique: true, required: true },
+    password: { type: String, required: true },
+    fullName: String,
+    role: {
+        type: String,
+        enum: ['STUDENT', 'LECTURER'],
+        required: true
+    },
+    status: {
+        type: String,
+        enum: ['ACTIVE', 'INACTIVE'],
+        default: 'ACTIVE'
+    }
+}, { timestamps: true })
+
+module.exports = mongoose.model('User', UserSchema)
+
+```
+
+### src\routes\assignment.route.js
+```js
+import {Router} from 'express'
+
+const assignmentRoute = Router()
+
+export default assignmentRoute
+```
+
+### src\routes\attendance.route.js
+```js
+import {Router} from 'express'
+
+const attendanceRoute = Router()
+
+export default attendanceRoute
+```
+
+### src\routes\auth.route.js
+```js
+import {Router} from 'express'
+
+const authRouter = Router()
+
+export default authRouter
+
+```
+
+### src\routes\course.route.js
+```js
+import {Router} from 'express'
+
+const courseRoute = Router()
+
+export default courseRoute
+```
+
+### src\routes\index.js
+```js
+import authRoute from './auth.route'
+import courseRoute from './course.route'
+import attendanceRoute from './attendance.route'
+import assignmentRoute from './assignment.route'
+import submissionRoute from './submission.route'
+import testRoute from './test.route'
+
+export default function routes(app) {
+    app.use('/api/auth', authRoute)
+    app.use('/api/courses', courseRoute)
+    app.use('/api/attendance', attendanceRoute)
+    app.use('/api/assignments', assignmentRoute)
+    app.use('/api/submissions', submissionRoute)
+    app.use('/api', testRoute)
+
+
+    app.get('/', (req, res) => {
+        res.json({
+            status: 'ok',
+            message: 'Student Management API is running',
+        })
+    })
+}
+
+
+```
+
+### src\routes\submission.route.js
+```js
+import {Router} from 'express'
+
+const submissionRoute = Router()
+
+export default submissionRoute
+```
+
+### src\routes\test.route.js
+```js
+import { Router } from 'express'
+const router = Router()
+
+/**
+ * @swagger
+ * /api/test:
+ *   get:
+ *     summary: Test API
+ *     responses:
+ *       200:
+ *         description: OK
+ */
+router.get('/test', (req, res) => {
+    res.json({ ok: true })
+})
+
+export default router
+
+```
+
+### src\tasks\index.js
+```js
+export default function executeScheduledTasks() {
+    // No scheduled tasks for now
+}
+```
+
+### src\utils\classes\async-validate.js
+```js
+import _ from 'lodash'
+import assert from 'assert'
+
+class AsyncValidate {
+    constructor(value, exec) {
+        assert(_.isFunction(exec), new TypeError('"exec" is required and must be a function.'))
+        this.value = value
+        this.exec = exec
+    }
+
+    valueOf() {
+        return this.value
+    }
+
+    equals(other, comparator = _.isEqual) {
+        if (other instanceof AsyncValidate) {
+            return comparator(this.value, other.value)
+        }
+        return false
+    }
+}
+
+export default AsyncValidate
+
+```
+
+### src\utils\classes\file-upload.js
+```js
+import fs from 'fs'
+import path from 'path'
+import bytes from 'bytes'
+import mime from 'mime-types'
+import {PUBLIC_DIR, UUID_TRANSLATOR} from '@/configs'
+import sharp from 'sharp'
+
+class FileUpload {
+    static UPLOAD_FOLDER = 'uploads'
+
+    constructor({originalname, mimetype, buffer}) {
+        this.originalname = originalname
+        this.mimetype = mimetype
+        this.buffer = buffer
+        const originalNames = typeof originalname === 'string' ? originalname.split('.') : []
+        const ext = originalNames.length > 1 ? originalNames.pop() : mime.extension(this.mimetype)
+        this.filename = `${UUID_TRANSLATOR.generate()}.${ext}`
+    }
+
+    toJSON() {
+        const {buffer, ...rest} = this
+        rest.filesize = bytes(Buffer.byteLength(buffer))
+        return rest
+    }
+
+    toString() {
+        return this.filepath || this.originalname
+    }
+
+    isImage() {
+        return /^image\/(.*)\/?$/i.test(this.mimetype)
+    }
+
+    async save(...paths) {
+        if (!this.filepath) {
+            const uploadDir = path.join(PUBLIC_DIR, FileUpload.UPLOAD_FOLDER, ...paths)
+            fs.mkdirSync(uploadDir, {recursive: true})
+            if (this.isImage()) {
+                let image = sharp(this.buffer).webp({quality: 50})
+                const {width} = await image.metadata()
+                if (width > 1980) {
+                    image = image.resize(1980)
+                }
+                const filename = `${this.filename.split('.')[0]}.webp`
+                await image.toFile(path.join(uploadDir, filename))
+                this.filepath = path.posix.join(FileUpload.UPLOAD_FOLDER, ...paths, filename)
+            } else {
+                fs.writeFileSync(path.join(uploadDir, this.filename), this.buffer)
+                this.filepath = path.posix.join(FileUpload.UPLOAD_FOLDER, ...paths, this.filename)
+            }
+            return this.filepath
+        } else {
+            throw new Error('File saved. Use the "filepath" attribute to retrieve the file path.')
+        }
+    }
+
+    static remove(filepath) {
+        filepath = path.join(PUBLIC_DIR, filepath)
+        if (!fs.existsSync(filepath)) return
+        const stats = fs.statSync(filepath)
+        if (stats.isFile()) fs.unlinkSync(filepath)
+    }
+}
+
+export default FileUpload
+
+```
+
+### src\utils\classes\index.js
+```js
+export {default as AsyncValidate} from './async-validate'
+export {default as FileUpload} from './file-upload'
+
+```
+
+### src\utils\helpers\async.helper.js
+```js
+import _ from 'lodash'
+import assert from 'assert'
+// import {Student} from '@/models'
+// const crypto = require('crypto')
+
+export function isAsyncFunction(v) {
+    return _.isFunction(v) && v.constructor && v.constructor.name === 'AsyncFunction'
+}
+
+export function asyncHandler(fn) {
+    assert(isAsyncFunction(fn), new TypeError('"fn" is required and must be an async function.'))
+    return function asyncUtilWrap(...args) {
+        const fnReturn = fn(...args)
+        const next = args[args.length - 1]
+        return Promise.resolve(fnReturn).catch(next)
+    }
+}
+
+// export async function generateUniqueCodeStudent(length) {
+//     const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+//     let result = 'JE'
+//
+//     for (let i = 0; i < length; i++) {
+//         const randomIndex = crypto.randomInt(0, characters.length)
+//         result += characters[randomIndex]
+//     }
+//
+//     const studentCode = await Student.findOne({code: result, deleted: false})
+//     if (studentCode) {
+//         return generateUniqueCodeStudent(length)
+//     }
+//
+//     return result
+// }
+
+```
+
+### src\utils\helpers\error.helper.js
+```js
+import _ from 'lodash'
+import assert from 'assert'
+import path from 'path'
+import statuses from 'statuses'
+import {APP_DIR, STATUS_DEFAULT_MESSAGE} from '@/configs'
+
+const NODE_MODULES_DIR = path.join(APP_DIR, 'node_modules')
+
+export function normalizeError(error) {
+    assert(_.isError(error), new TypeError('"error" is required and must be an error.'))
+    const re = new RegExp(_.escapeRegExp(APP_DIR) + '.*?$', 'gm')
+    let stack = error.stack ? error.stack.match(re) : error.stack
+    if (_.isArray(stack)) {
+        stack = stack
+            .map((s) => s.trim())
+            .map((s) => (s.endsWith(')') ? s.slice(0, -1) : s))
+            .filter((s) => !s.startsWith(NODE_MODULES_DIR))
+    }
+    return {
+        name: error.name || 'Error',
+        message: error.message || `${error}`,
+        stack,
+    }
+}
+
+export function abort(statusCode, message, detail) {
+    const msg = statuses(statusCode)
+    assert(statusCode >= 400, new TypeError(`Invalid response status: ${statusCode}. Please use error status code!`))
+
+    if (_.isObject(message) && _.isUndefined(detail)) {
+        [detail, message] = [message, detail]
+    }
+    assert(_.isNil(message) || _.isString(message), new TypeError('"message" must be a string.'))
+
+    if (!_.isString(message)) {
+        message = STATUS_DEFAULT_MESSAGE[statusCode] ?? msg
+    }
+    const error = new Error(message)
+    error.status = statusCode
+    error.detail = detail
+    throw error
+}
+
+```
+
+### src\utils\helpers\index.js
+```js
+export * from './mixins.helper'
+export * from './async.helper'
+export * from './error.helper'
+export * from './token.helper'
+export * from './validate.helper'
+
+```
+
+### src\utils\helpers\mixins.helper.js
+```js
+import dgram from 'dgram'
+
+export function getInterfaceIp(family) {
+    /**
+     * Get the IP address of an external interface. Used when binding to
+     * 0.0.0.0 or ::1 to show a more useful URL.
+     *
+     * @param {string} family - Address family, either 'IPv4' or 'IPv6'.
+     * @returns {Promise<string>} - The IP address of the external interface.
+     */
+    return new Promise(function (resolve) {
+        const host = family === 'IPv6' ? 'fd31:f903:5ab5:1::1' : '10.253.155.219'
+        const socketType = family === 'IPv6' ? 'udp6' : 'udp4'
+        const socket = dgram.createSocket(socketType)
+
+        socket.on('error', function () {
+            socket.close()
+            resolve(family === 'IPv6' ? '::1' : '127.0.0.1')
+        })
+
+        socket.on('close', function () {
+            resolve(family === 'IPv6' ? '::1' : '127.0.0.1')
+        })
+
+        socket.connect(58162, host, function () {
+            try {
+                const address = socket.address().address
+                socket.close()
+                resolve(address)
+            } catch (err) {
+                socket.close()
+                resolve(family === 'IPv6' ? '::1' : '127.0.0.1')
+            }
+        })
+    })
+}
+
+```
+
+### src\utils\helpers\token.helper.js
+```js
+import jwt, {JsonWebTokenError} from 'jsonwebtoken'
+import _ from 'lodash'
+import assert from 'assert'
+import {SECRET_KEY} from '@/configs'
+
+export function generateToken(data, type, expiresIn, secretKey) {
+    assert(!_.isNil(data), new TypeError('"data" is required.'))
+    assert(_.isString(type) && !_.isEmpty(type), new TypeError('"type" is required and must be a string.'))
+    assert(
+        _.isUndefined(secretKey) || (_.isString(secretKey) && !_.isEmpty(secretKey)),
+        new TypeError('"secretKey" must be a string and cannot be empty.')
+    )
+
+    return jwt.sign({type, data}, secretKey ?? SECRET_KEY, {
+        ...(!_.isNil(expiresIn) && {expiresIn}),
+    })
+}
+
+export function verifyToken(token, validType, secretKey) {
+    assert(_.isString(token) && !_.isEmpty(token), new TypeError('"token" is required and must be a string.'))
+    assert(_.isString(validType) && !_.isEmpty(validType), new TypeError('"validType" is required and must be a string.'))
+    assert(
+        _.isUndefined(secretKey) || (_.isString(secretKey) && !_.isEmpty(secretKey)),
+        new TypeError('"secretKey" must be a string and cannot be empty.')
+    )
+
+    const {type, data} = jwt.verify(token, secretKey ?? SECRET_KEY)
+    if (type !== validType) {
+        throw new JsonWebTokenError()
+    }
+    return data
+}
+
+export function getToken(headers) {
+    const token = headers.authorization
+    if (token) {
+        const match = token.match(/Bearer\s*(.+)/)
+        if (match && match.length > 1) {
+            return match[1]
+        }
+    }
+}
+
+```
+
+### src\utils\helpers\validate.helper.js
+```js
+import Joi from 'joi'
+import _ from 'lodash'
+import assert from 'assert'
+import { AsyncValidate } from '@/utils/classes'
+import { JOI_DEFAULT_OPTIONS } from '@/configs'
+
+export async function validateAsync(schema, data, ...args) {
+    assert(Joi.isSchema(schema), new TypeError('"schema" must be a Joi schema.'))
+
+    let errorDetails = {}
+
+    async function dfs(variable) {
+        if (variable instanceof AsyncValidate) {
+            variable = await variable.exec(...args)
+
+            if (variable?.prefs) {
+                const property = variable.path.join('.')
+                if (!(property in errorDetails)) {
+                    errorDetails[property] = `${variable}`
+                }
+            }
+        } else if (_.isPlainObject(variable) || _.isArray(variable)) {
+            for (const key in variable) {
+                if (_.isObject(variable[key])) {
+                    variable[key] = await dfs(variable[key])
+                }
+            }
+        }
+
+        return variable
+    }
+
+    const { value, error } = schema.validate(data, {
+        ...JOI_DEFAULT_OPTIONS,
+        context: {
+            data: _.cloneDeep(data),
+        },
+    })
+
+    if (error) {
+        errorDetails = error.details.reduce((pre, curr) => {
+            const path = curr.path.join('.')
+            if (!(path in pre)) {
+                pre[path] = curr.message
+            }
+            return pre
+        }, {})
+    }
+
+    const validatedValue = await dfs(value)
+
+    return [validatedValue, errorDetails]
+}
+
+export function tryValidateOrDefault(...args) {
+    const defaultValue = args.pop()
+    return Joi.alternatives()
+        .try(...args, Joi.any().empty(Joi.any()))
+        .default(defaultValue)
+}
+
+```

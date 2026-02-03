@@ -1,8 +1,8 @@
 import Joi from 'joi'
 import _ from 'lodash'
 import assert from 'assert'
-import {JOI_DEFAULT_OPTIONS} from '@/configs'
-import {AsyncValidate} from '@/utils/classes'
+import { AsyncValidate } from '@/utils/classes'
+import { JOI_DEFAULT_OPTIONS } from '@/configs'
 
 export async function validateAsync(schema, data, ...args) {
     assert(Joi.isSchema(schema), new TypeError('"schema" must be a Joi schema.'))
@@ -12,6 +12,7 @@ export async function validateAsync(schema, data, ...args) {
     async function dfs(variable) {
         if (variable instanceof AsyncValidate) {
             variable = await variable.exec(...args)
+
             if (variable?.prefs) {
                 const property = variable.path.join('.')
                 if (!(property in errorDetails)) {
@@ -29,7 +30,7 @@ export async function validateAsync(schema, data, ...args) {
         return variable
     }
 
-    let {value, error} = schema.validate(data, {
+    const { value, error } = schema.validate(data, {
         ...JOI_DEFAULT_OPTIONS,
         context: {
             data: _.cloneDeep(data),
@@ -37,20 +38,18 @@ export async function validateAsync(schema, data, ...args) {
     })
 
     if (error) {
-        error = error.details.reduce(function (pre, curr) {
+        errorDetails = error.details.reduce((pre, curr) => {
             const path = curr.path.join('.')
             if (!(path in pre)) {
                 pre[path] = curr.message
             }
             return pre
         }, {})
-
-        errorDetails = error
     }
 
-    value = await dfs(value)
+    const validatedValue = await dfs(value)
 
-    return [value, errorDetails]
+    return [validatedValue, errorDetails]
 }
 
 export function tryValidateOrDefault(...args) {

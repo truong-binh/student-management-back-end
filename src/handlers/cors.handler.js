@@ -1,11 +1,7 @@
 import cors from 'cors'
-import {APP_URL_CLIENT, OTHER_URLS_CLIENT} from '@/configs'
+import { APP_URL_CLIENT } from '@/configs'
 
-export const corsOptions = {
-    origin: [APP_URL_CLIENT, ...OTHER_URLS_CLIENT],
+export default cors({
+    origin: APP_URL_CLIENT,
     credentials: true,
-}
-
-const corsHandler = cors(corsOptions)
-
-export default corsHandler
+})
