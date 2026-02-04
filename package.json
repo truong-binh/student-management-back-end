@@ -4,11 +4,12 @@
   "private": true,
   "author": "Vũ Xuân Hoàng <hoangvx@zent.vn>",
   "engines": {
-    "node": ">=20"
+    "node": "20.x"
   },
   "main": "src/main.js",
   "scripts": {
-    "start": "nodemon",
+    "start": "node build/main.js",
+    "dev": "nodemon",
     "seed": "babel-node src/seeders",
     "build": "del-cli build && cross-env NODE_ENV=build babel src -d build -D",
     "lint": "eslint .",
