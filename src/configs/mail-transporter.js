@@ -1,17 +1,14 @@
-import nodeMailer from 'nodemailer'
-import {MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_SECURE} from '@/configs'
+import nodemailer from 'nodemailer'
+import { MAIL_HOST, MAIL_PORT, MAIL_SECURE, MAIL_USERNAME, MAIL_PASSWORD } from '@/configs'
 
-const mailTransporter = nodeMailer.createTransport({
+const mailTransporter = nodemailer.createTransport({
     host: MAIL_HOST,
-    port: MAIL_PORT,
+    port: Number(MAIL_PORT),
     secure: MAIL_SECURE,
     auth: {
         user: MAIL_USERNAME,
-        pass: MAIL_PASSWORD,
-    },
-    tls: {
-        rejectUnauthorized: false,
-    },
+        pass: MAIL_PASSWORD
+    }
 })
 
 export default mailTransporter

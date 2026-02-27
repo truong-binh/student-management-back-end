@@ -7,6 +7,7 @@
 ```
 student-management-back-end/
 ├── .git/
+├── build/
 ├── node_modules/
 ├── private/
 │   ├── cache/
@@ -50,7 +51,8 @@ student-management-back-end/
 │   │   ├── http-request.handler.js
 │   │   ├── not-found.handler.js
 │   │   ├── rate-limit.handler.js
-│   │   └── response.handler.js
+│   │   ├── response.handler.js
+│   │   └── standard-response.handler.js
 │   ├── models/
 │   │   ├── assignment.js
 │   │   ├── attendance.js
@@ -108,12 +110,13 @@ import path from 'path'
 import serveFavicon from 'serve-favicon'
 import helmet from 'helmet'
 
-import { APP_DEBUG, NODE_ENV, PUBLIC_DIR } from './configs'
+import {APP_DEBUG, NODE_ENV, PUBLIC_DIR} from './configs'
 
-import { jsonify } from './handlers/response.handler'
+import {jsonify} from './handlers/response.handler'
 export * from './configs/joi.config'
 import corsHandler from './handlers/cors.handler'
 import httpRequestHandler from './handlers/http-request.handler'
+import standardResponseHandler from './handlers/standard-response.handler'
 import limiter from './handlers/rate-limit.handler'
 import notFoundHandler from './handlers/not-found.handler'
 
@@ -123,7 +126,6 @@ import routes from './routes'
 
 import swaggerUi from 'swagger-ui-express'
 import swaggerSpec from './configs/swagger'
-
 
 function createApp() {
     const app = express()
@@ -142,6 +144,9 @@ function createApp() {
         app.use(httpRequestHandler)
     }
 
+    // Normalize all `res.json(...)` output to a consistent API contract
+    app.use(standardResponseHandler)
+
     app.use(serveFavicon(path.join(PUBLIC_DIR, 'favicon.ico')))
     app.use('/static', express.static(PUBLIC_DIR))
 
@@ -149,7 +154,7 @@ function createApp() {
     app.use(helmet())
 
     app.use(express.json())
-    app.use(express.urlencoded({ extended: true }))
+    app.use(express.urlencoded({extended: true}))
 
     // Swagger
 
@@ -250,6 +255,44 @@ if (process.env.__ESLINT__ === 'true') {
 
 ### src\app\controllers\auth.controller.js
 ```js
+import {
+    registerService,
+    verifyEmailService,
+    loginService
+} from '../services/auth.service'
+
+export const register = async (req, res) => {
+
+    await registerService(req.body)
+
+    return res.status(201).json({
+        success: true,
+        message: 'Đăng ký thành công, vui lòng kiểm tra email'
+    })
+}
+
+export const verifyEmail = async (req, res) => {
+
+    const { token } = req.query
+
+    await verifyEmailService(token)
+
+    return res.json({
+        success: true,
+        message: 'Xác thực email thành công'
+    })
+}
+
+export const login = async (req, res) => {
+
+    const result = await loginService(req.body)
+
+    return res.json({
+        success: true,
+        message: 'Đăng nhập thành công',
+        data: result
+    })
+}
 
 ```
 
@@ -265,6 +308,35 @@ if (process.env.__ESLINT__ === 'true') {
 
 ### src\app\middleware\auth.middleware.js
 ```js
+import { getToken, verifyToken } from '@/utils/helpers'
+import { TOKEN_TYPE } from '@/configs'
+
+export const authMiddleware = (req, res, next) => {
+
+    const token = getToken(req.headers)
+
+    if (!token) {
+        return res.status(401).json({
+            success: false,
+            message: 'Vui lòng đăng nhập'
+        })
+    }
+
+    try {
+        const decoded = verifyToken(
+            token,
+            TOKEN_TYPE.USER_AUTHORIZATION
+        )
+
+        req.user = decoded
+        next()
+    } catch (err) {
+        return res.status(401).json({
+            success: false,
+            message: 'Token không hợp lệ'
+        })
+    }
+}
 
 ```
 
@@ -285,6 +357,151 @@ if (process.env.__ESLINT__ === 'true') {
 
 ### src\app\services\auth.service.js
 ```js
+import bcrypt from 'bcrypt'
+import crypto from 'crypto'
+import User from '@/models/user'
+import mailTransporter from '@/configs/mail-transporter'
+import {
+    MAIL_ENABLED,
+    MAIL_FROM_ADDRESS,
+    LINK_VERIFY_EMAIL_URL,
+    JWT_SECRET,
+    LOGIN_EXPIRE_IN,
+    TOKEN_TYPE,
+} from '@/configs'
+import {abort, generateToken} from '@/utils/helpers'
+
+/**
+ * ===============================
+ * REGISTER
+ * ===============================
+ */
+export const registerService = async (data) => {
+    const {userCode, userCodeYear, email, password, fullName} = data
+
+    if (!userCode || !userCodeYear || !email || !password || !fullName) {
+        abort(400, 'Thiếu thông tin đăng ký')
+    }
+
+    const existingEmail = await User.findOne({email})
+    if (existingEmail) {
+        abort(409, 'Email đã tồn tại')
+    }
+
+    const existingUserCode = await User.findOne({userCode})
+    if (existingUserCode) {
+        abort(409, 'Mã sinh viên đã tồn tại')
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10)
+    const verificationToken = crypto.randomBytes(32).toString('hex')
+
+    await User.create({
+        userCode,
+        userCodeYear,
+        email,
+        password: hashedPassword,
+        fullName,
+        role: 'STUDENT',
+        status: 'INACTIVE',
+        emailVerified: false,
+        verificationToken,
+        verificationTokenExpires: Date.now() + 24 * 60 * 60 * 1000,
+    })
+
+    const verifyLink = `${LINK_VERIFY_EMAIL_URL}?token=${verificationToken}`
+
+    if (MAIL_ENABLED) {
+        mailTransporter
+            .sendMail({
+                from: MAIL_FROM_ADDRESS,
+                to: email,
+                subject: 'Xác thực email',
+                html: `
+         <h3>Xác thực tài khoản</h3>
+         <h3>Xác thực tài bình</h3>
+         <a href="${verifyLink}">${verifyLink}</a>
+      `,
+            })
+            .catch((err) => {
+                console.error('Mail error:', err.message)
+            })
+    }
+    return true
+}
+
+/**
+ * ===============================
+ * VERIFY EMAIL
+ * ===============================
+ */
+export const verifyEmailService = async (token) => {
+    if (!token) {
+        throw new Error('Token không hợp lệ')
+    }
+
+    const user = await User.findOne({
+        verificationToken: token,
+        verificationTokenExpires: {$gt: Date.now()},
+    })
+
+    if (!user) {
+        throw new Error('Token hết hạn hoặc không tồn tại')
+    }
+
+    user.status = 'ACTIVE'
+    user.emailVerified = true
+    user.verificationToken = null
+    user.verificationTokenExpires = null
+
+    await user.save()
+
+    return true
+}
+
+/**
+ * ===============================
+ * LOGIN
+ * ===============================
+ */
+export const loginService = async ({email, password}) => {
+    const user = await User.findOne({email})
+
+    if (!user) {
+        throw new Error('Email hoặc mật khẩu không đúng')
+    }
+
+    if (!user.emailVerified) {
+        throw new Error('Tài khoản chưa xác thực email')
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password)
+
+    if (!isMatch) {
+        throw new Error('Email hoặc mật khẩu không đúng')
+    }
+
+    const token = generateToken(
+        {
+            id: user._id,
+            email: user.email,
+            role: user.role,
+        },
+        TOKEN_TYPE.USER_AUTHORIZATION,
+        LOGIN_EXPIRE_IN,
+        JWT_SECRET
+    )
+
+    return {
+        token,
+        user: {
+            id: user._id,
+            email: user.email,
+            fullName: user.fullName,
+            role: user.role,
+        },
+    }
+}
 
 ```
 
@@ -406,6 +623,8 @@ export const MAIL_FROM_ADDRESS =
   process.env.MAIL_FROM_ADDRESS || MAIL_USERNAME
 export const MAIL_FROM_NAME =
   process.env.MAIL_FROM_NAME || APP_NAME
+export const PORT =
+    Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
     assert(MAIL_HOST, assertMsg('MAIL_HOST'))
@@ -448,11 +667,15 @@ export const VALIDATE_FULL_NAME_REGEX = /^[a-zA-ZÀ-ỹ ]+$/
 
 ### src\configs\index.js
 ```js
+import dotenv from 'dotenv'
+dotenv.config()
+
 export * from './constants'
 
-export {default as mongodb} from './mongodb'
-export {default as mailTransporter} from './mail-transporter'
+export { default as mongodb } from './mongodb'
+export { default as mailTransporter } from './mail-transporter'
 export * from './joi.config'
+
 ```
 
 ### src\configs\joi.config.js
@@ -467,20 +690,17 @@ export const JOI_DEFAULT_OPTIONS = {
 
 ### src\configs\mail-transporter.js
 ```js
-import nodeMailer from 'nodemailer'
-import {MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_SECURE} from '@/configs'
+import nodemailer from 'nodemailer'
+import { MAIL_HOST, MAIL_PORT, MAIL_SECURE, MAIL_USERNAME, MAIL_PASSWORD } from '@/configs'
 
-const mailTransporter = nodeMailer.createTransport({
+const mailTransporter = nodemailer.createTransport({
     host: MAIL_HOST,
-    port: MAIL_PORT,
+    port: Number(MAIL_PORT),
     secure: MAIL_SECURE,
     auth: {
         user: MAIL_USERNAME,
-        pass: MAIL_PASSWORD,
-    },
-    tls: {
-        rejectUnauthorized: false,
-    },
+        pass: MAIL_PASSWORD
+    }
 })
 
 export default mailTransporter
@@ -510,30 +730,111 @@ export default mongodb
 
 ### src\configs\swagger.js
 ```js
-import swaggerJsdoc from 'swagger-jsdoc'
-import path from 'path'
+// src/configs/swagger.js
+import {
+    APP_NAME,
+    NODE_ENV,
+    PORT,
+    APP_URL_API,
+} from './index.js'
 
-const options = {
-    definition: {
-        openapi: '3.0.0',
-        info: {
-            title: 'Student Management API',
-            version: '1.0.0',
+const isDev = NODE_ENV === 'development'
+
+const swaggerSpec = {
+    openapi: '3.0.3',
+
+    info: {
+        title: APP_NAME || 'Student Management System',
+        description: `
+🚀 RESTful API for **Student Management System**
+
+### Features
+- Authentication & Authorization (JWT)
+- Course management
+- Attendance & assignment tracking
+- Role-based access (Admin / Teacher / Student)
+
+### Environment
+- Mode: **${NODE_ENV}**
+    `,
+        version: '1.0.0',
+        contact: {
+            name: 'Backend Team',
         },
-        servers: [
-            {
-                url: 'http://localhost:5000',
-            },
-        ],
     },
 
-    // ❗ QUAN TRỌNG
-    apis: [
-        path.resolve('src/routes/*.js'),
+    servers: [
+        {
+            url: isDev
+                ? `http://localhost:${PORT}`
+                : APP_URL_API,
+            description: isDev ? 'Development server' : 'Production server',
+        },
     ],
-}
 
-const swaggerSpec = swaggerJsdoc(options)
+    tags: [
+        { name: 'Auth', description: 'Authentication & Authorization' },
+        { name: 'User', description: 'User management' },
+        { name: 'Course', description: 'Course management' },
+        { name: 'Attendance', description: 'Attendance APIs' },
+        { name: 'Assignment', description: 'Assignment & submission' },
+        { name: 'Test', description: 'Testing APIs' },
+    ],
+
+    components: {
+        securitySchemes: {
+            BearerAuth: {
+                type: 'http',
+                scheme: 'bearer',
+                bearerFormat: 'JWT',
+            },
+        },
+
+        responses: {
+            UnauthorizedError: {
+                description: 'Access token is missing or invalid',
+            },
+            ForbiddenError: {
+                description: 'You do not have permission',
+            },
+            NotFoundError: {
+                description: 'Resource not found',
+            },
+            ValidationError: {
+                description: 'Invalid request data',
+            },
+        },
+    },
+
+    security: [
+        {
+            BearerAuth: [],
+        },
+    ],
+
+    paths: {
+        '/api/test': {
+            get: {
+                tags: ['Test'],
+                summary: 'Test API',
+                description: 'Check API availability',
+                responses: {
+                    200: {
+                        description: 'Server is running',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'API is working',
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    },
+}
 
 export default swaggerSpec
 
@@ -553,13 +854,31 @@ export default cors({
 
 ### src\handlers\error.handler.js
 ```js
-export default function errorHandler(err, req, res, next) {
-    console.error(err)
-    res.status(err.status || 500).json({
+import {APP_DEBUG} from '@/configs'
+import {normalizeError} from '@/utils/helpers'
+import statuses from 'statuses'
+
+export default function errorHandler(err, req, res, _next) {
+    const status = err?.status || 500
+    const normalized = normalizeError(err instanceof Error ? err : new Error(String(err)))
+    const message = normalized.message || statuses(status) || 'Internal Server Error'
+
+    // Keep terminal output concise. The request logger already prints one line.
+    if (status >= 500) {
+        console.error(`[${req.method} ${req.originalUrl}] ${status} - ${message}`)
+        if (APP_DEBUG && normalized.stack) {
+            console.error(normalized.stack.join('\n'))
+        }
+    }
+
+    res.status(status).json({
+        status,
         success: false,
-        message: err.message || 'Internal Server Error',
+        message,
+        error: err?.detail ?? null,
     })
 }
+
 ```
 
 ### src\handlers\form-data.handler.js
@@ -668,12 +987,85 @@ export default limiter
 
 ### src\handlers\response.handler.js
 ```js
-export function jsonify(data = null, message = 'OK') {
+export function jsonify(data = null, message = 'Thao tác thành công') {
     return {
+        status: 200,
         success: true,
         message,
         data,
     }
+}
+
+```
+
+### src\handlers\standard-response.handler.js
+```js
+import statuses from 'statuses'
+
+function isPlainObject(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v)
+}
+
+function looksStandard(body) {
+    return (
+        isPlainObject(body) &&
+        typeof body.status === 'number' &&
+        typeof body.success === 'boolean' &&
+        typeof body.message === 'string' &&
+        ('data' in body || 'error' in body)
+    )
+}
+
+/**
+ * Normalize every `res.json(...)` response to the API contract:
+ * - Success: { status, success: true, message, data }
+ * - Error:   { status, success: false, message, error }
+ */
+export default function standardResponseHandler(req, res, next) {
+    const rawJson = res.json.bind(res)
+
+    res.json = (body) => {
+        const status = res.statusCode || 200
+
+        // Already normalized → passthrough
+        if (looksStandard(body)) {
+            return rawJson(body)
+        }
+
+        const successFromStatus = status < 400
+
+        // Try to preserve existing shape: { success, message, data, error }
+        const success =
+            isPlainObject(body) && typeof body.success === 'boolean' ? body.success : successFromStatus
+
+        let message = isPlainObject(body) && typeof body.message === 'string' ? body.message : null
+
+        const data = isPlainObject(body) && 'data' in body ? body.data : success ? body : null
+
+        const error =
+            isPlainObject(body) && 'error' in body
+                ? body.error
+                : success
+                    ? null
+                    : isPlainObject(body)
+                        ? body
+                        : null
+
+        if (!message) {
+            message = success ? 'Thao tác thành công' : statuses(status) || 'Error'
+        }
+
+        const normalized = {
+            status,
+            success,
+            message,
+            ...(success ? {data: data ?? null} : {error: error ?? null}),
+        }
+
+        return rawJson(normalized)
+    }
+
+    next()
 }
 
 ```
@@ -856,9 +1248,10 @@ module.exports = mongoose.model('Submission', SubmissionSchema)
 const mongoose = require('mongoose')
 
 const UserSchema = new mongoose.Schema({
-    userCode: { type: String, unique: true },
+    userCode: { type: String, unique: true, required: true },
     email: { type: String, unique: true, required: true },
     password: { type: String, required: true },
+    userCodeYear: { type: String },
     fullName: String,
     role: {
         type: String,
@@ -868,8 +1261,15 @@ const UserSchema = new mongoose.Schema({
     status: {
         type: String,
         enum: ['ACTIVE', 'INACTIVE'],
-        default: 'ACTIVE'
-    }
+        default: 'INACTIVE'
+    },
+    emailVerified: {
+        type: Boolean,
+        default: false
+    },
+    verificationToken: String,
+    verificationTokenExpires: Date,
+
 }, { timestamps: true })
 
 module.exports = mongoose.model('User', UserSchema)
@@ -896,9 +1296,19 @@ export default attendanceRoute
 
 ### src\routes\auth.route.js
 ```js
-import {Router} from 'express'
+import { Router } from 'express'
+import {
+    register,
+    verifyEmail,
+    login
+} from '@/app/controllers/auth.controller'
+import { asyncHandler } from '@/utils/helpers'
 
 const authRouter = Router()
+
+authRouter.post('/register', asyncHandler(register))
+authRouter.get('/verify-email', asyncHandler(verifyEmail))
+authRouter.post('/login', asyncHandler(login))
 
 export default authRouter
 
@@ -928,7 +1338,7 @@ export default function routes(app) {
     app.use('/api/attendance', attendanceRoute)
     app.use('/api/assignments', assignmentRoute)
     app.use('/api/submissions', submissionRoute)
-    app.use('/api', testRoute)
+    app.use('/api/test', testRoute)
 
 
     app.get('/', (req, res) => {
@@ -965,9 +1375,10 @@ const router = Router()
  *       200:
  *         description: OK
  */
-router.get('/test', (req, res) => {
+router.get('/', (req, res) => {
     res.json({ ok: true })
 })
+
 
 export default router
 

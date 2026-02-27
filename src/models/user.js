@@ -1,9 +1,10 @@
 const mongoose = require('mongoose')
 
 const UserSchema = new mongoose.Schema({
-    userCode: { type: String, unique: true },
+    userCode: { type: String, unique: true, required: true },
     email: { type: String, unique: true, required: true },
     password: { type: String, required: true },
+    userCodeYear: { type: String },
     fullName: String,
     role: {
         type: String,
@@ -13,8 +14,15 @@ const UserSchema = new mongoose.Schema({
     status: {
         type: String,
         enum: ['ACTIVE', 'INACTIVE'],
-        default: 'ACTIVE'
-    }
+        default: 'INACTIVE'
+    },
+    emailVerified: {
+        type: Boolean,
+        default: false
+    },
+    verificationToken: String,
+    verificationTokenExpires: Date,
+
 }, { timestamps: true })
 
 module.exports = mongoose.model('User', UserSchema)
