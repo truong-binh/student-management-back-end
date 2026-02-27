@@ -3,12 +3,13 @@ import path from 'path'
 import serveFavicon from 'serve-favicon'
 import helmet from 'helmet'
 
-import { APP_DEBUG, NODE_ENV, PUBLIC_DIR } from './configs'
+import {APP_DEBUG, NODE_ENV, PUBLIC_DIR} from './configs'
 
-import { jsonify } from './handlers/response.handler'
+import {jsonify} from './handlers/response.handler'
 export * from './configs/joi.config'
 import corsHandler from './handlers/cors.handler'
 import httpRequestHandler from './handlers/http-request.handler'
+import standardResponseHandler from './handlers/standard-response.handler'
 import limiter from './handlers/rate-limit.handler'
 import notFoundHandler from './handlers/not-found.handler'
 
@@ -18,7 +19,6 @@ import routes from './routes'
 
 import swaggerUi from 'swagger-ui-express'
 import swaggerSpec from './configs/swagger'
-
 
 function createApp() {
     const app = express()
@@ -37,6 +37,9 @@ function createApp() {
         app.use(httpRequestHandler)
     }
 
+    // Normalize all `res.json(...)` output to a consistent API contract
+    app.use(standardResponseHandler)
+
     app.use(serveFavicon(path.join(PUBLIC_DIR, 'favicon.ico')))
     app.use('/static', express.static(PUBLIC_DIR))
 
@@ -44,7 +47,7 @@ function createApp() {
     app.use(helmet())
 
     app.use(express.json())
-    app.use(express.urlencoded({ extended: true }))
+    app.use(express.urlencoded({extended: true}))
 
     // Swagger
 

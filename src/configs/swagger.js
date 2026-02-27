@@ -101,6 +101,141 @@ const swaggerSpec = {
                 },
             },
         },
+
+        '/api/auth/register': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đăng ký tài khoản sinh viên',
+                description: 'Đăng ký tài khoản mới. Email phải có đuôi @stu.ptit.edu.vn',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['userCode', 'userCodeYear', 'email', 'password', 'fullName'],
+                                properties: {
+                                    userCode: { type: 'string', example: 'B21DCCN001' },
+                                    userCodeYear: { type: 'string', example: '2021' },
+                                    email: { type: 'string', example: 'b21dccn001@stu.ptit.edu.vn' },
+                                    password: { type: 'string', example: 'Password@123' },
+                                    fullName: { type: 'string', example: 'Nguyen Van A' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: {
+                        description: 'Đăng ký thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 201,
+                                    success: true,
+                                    message: 'Đăng ký thành công, vui lòng kiểm tra email',
+                                    data: null
+                                }
+                            }
+                        }
+                    },
+                    400: {
+                        description: 'Dữ liệu không hợp lệ'
+                    },
+                    409: {
+                        description: 'Email hoặc mã sinh viên đã tồn tại'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/verify-email': {
+            get: {
+                tags: ['Auth'],
+                summary: 'Xác thực email',
+                description: 'Xác thực tài khoản thông qua token gửi về email',
+                parameters: [
+                    {
+                        name: 'token',
+                        in: 'query',
+                        required: true,
+                        schema: {
+                            type: 'string'
+                        },
+                        description: 'Verification token được gửi qua email'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Xác thực thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Xác thực email thành công',
+                                    data: null
+                                }
+                            }
+                        }
+                    },
+                    400: {
+                        description: 'Token không hợp lệ hoặc hết hạn'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/login': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đăng nhập',
+                description: 'Đăng nhập bằng email và mật khẩu',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['email', 'password'],
+                                properties: {
+                                    email: { type: 'string', example: 'b21dccn001@stu.ptit.edu.vn' },
+                                    password: { type: 'string', example: 'Password@123' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Đăng nhập thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Đăng nhập thành công',
+                                    data: {
+                                        token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+                                        user: {
+                                            id: '65f2...',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            fullName: 'Nguyen Van A',
+                                            role: 'STUDENT'
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: {
+                        description: 'Sai email hoặc mật khẩu'
+                    }
+                }
+            }
+        },
+
+
     },
 }
 
