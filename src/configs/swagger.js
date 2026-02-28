@@ -32,16 +32,16 @@ const swaggerSpec = {
     },
 
     servers: [
-    {
-        url:
+        {
+            url:
         process.env.NODE_ENV === 'development'
             ? `http://localhost:${PORT}`
             : process.env.APP_URL_API,
-        description:
+            description:
         process.env.NODE_ENV === 'development'
             ? 'Development server'
             : 'Production server',
-    },
+        },
     ],
 
     tags: [
