@@ -22,6 +22,9 @@
 
 !**/.gitkeep
 
+# Vercel
+.vercel
+
 # IDE config
 /.vscode
 /.idea
