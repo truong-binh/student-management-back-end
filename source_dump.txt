@@ -265,8 +265,7 @@ export const register = async (req, res) => {
 
     await registerService(req.body)
 
-    return res.status(201).json({
-        success: true,
+    return res.status(200).json({
         message: 'Đăng ký thành công, vui lòng kiểm tra email'
     })
 }
@@ -342,6 +341,33 @@ export const authMiddleware = (req, res, next) => {
 
 ### src\app\middleware\role.middleware.js
 ```js
+export const authorize = (...roles) => {
+    return (req, res, next) => {
+
+        if (!req.user) {
+            return res.status(401).jsonify(
+                null,
+                'Chưa đăng nhập'
+            )
+        }
+
+        // Nếu không truyền role => cho phép tất cả đã login
+        if (!roles.length) {
+            return next()
+        }
+
+        const userRole = req.user.role?.toUpperCase()
+
+        if (!roles.map(r => r.toUpperCase()).includes(userRole)) {
+            return res.status(403).jsonify(
+                null,
+                'Bạn không có quyền truy cập'
+            )
+        }
+
+        next()
+    }
+}
 
 ```
 
@@ -383,6 +409,10 @@ export const registerService = async (data) => {
         abort(400, 'Thiếu thông tin đăng ký')
     }
 
+    if (!email.endsWith('@stu.ptit.edu.vn')) {
+        abort(400, 'Email phải có đuôi @stu.ptit.edu.vn')
+    }
+
     const existingEmail = await User.findOne({email})
     if (existingEmail) {
         abort(409, 'Email đã tồn tại')
@@ -414,19 +444,81 @@ export const registerService = async (data) => {
     if (MAIL_ENABLED) {
         mailTransporter
             .sendMail({
-                from: MAIL_FROM_ADDRESS,
+                from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
                 to: email,
-                subject: 'Xác thực email',
+                subject: 'Xác thực tài khoản - Student Management System',
                 html: `
-         <h3>Xác thực tài khoản</h3>
-         <h3>Xác thực tài bình</h3>
-         <a href="${verifyLink}">${verifyLink}</a>
-      `,
+                <!DOCTYPE html>
+                <html>
+                <head>
+                <meta charset="UTF-8" />
+                </head>
+                <body style="margin:0;padding:0;background-color:#f4f6f9;font-family:Arial,Helvetica,sans-serif;">
+                <table width="100%" cellpadding="0" cellspacing="0" style="padding:40px 0;">
+                <tr>
+                <td align="center">
+                <table width="600" cellpadding="0" cellspacing="0"
+                style="background:#ffffff;border-radius:10px;padding:40px;box-shadow:0 4px 12px rgba(0,0,0,0.08);">
+
+                <tr>
+                <td align="center">
+                <h2 style="margin:0;color:#1a237e;">STUDENT MANAGEMENT SYSTEM</h2>
+                <p style="color:#666;margin-top:8px;">Hệ thống quản lý sinh viên</p>
+                </td>
+                </tr>
+
+                <tr>
+                <td style="padding-top:30px;color:#333;font-size:16px;line-height:1.6;">
+                <p>Xin chào <strong>${fullName}</strong>,</p>
+                <p>Cảm ơn bạn đã đăng ký tài khoản.</p>
+                <p>Vui lòng nhấn nút bên dưới để xác thực email và kích hoạt tài khoản của bạn.</p>
+                </td>
+                </tr>
+
+                <tr>
+                <td align="center" style="padding:30px 0;">
+                <a href="${verifyLink}"
+                style="background:#1a237e;color:#ffffff;text-decoration:none;
+                padding:14px 28px;border-radius:6px;font-weight:bold;
+                display:inline-block;font-size:15px;">
+                XÁC THỰC TÀI KHOẢN
+                </a>
+                </td>
+                </tr>
+
+                <tr>
+                <td style="color:#666;font-size:14px;line-height:1.6;">
+                <p>Liên kết này sẽ hết hạn sau <strong>24 giờ</strong>.</p>
+                <p>Nếu bạn không thực hiện đăng ký, vui lòng bỏ qua email này.</p>
+                </td>
+                </tr>
+
+                <tr>
+                <td style="padding-top:20px;border-top:1px solid #eee;color:#999;font-size:13px;">
+                <p>Nếu nút trên không hoạt động, hãy sao chép link sau vào trình duyệt:</p>
+                <p style="word-break:break-all;color:#1a237e;">${verifyLink}</p>
+                </td>
+                </tr>
+
+                <tr>
+                <td align="center" style="padding-top:30px;color:#aaa;font-size:12px;">
+                © ${new Date().getFullYear()} Student Management System. All rights reserved.
+                </td>
+                </tr>
+
+                </table>
+                </td>
+                </tr>
+                </table>
+                </body>
+                </html>
+                `,
             })
             .catch((err) => {
                 console.error('Mail error:', err.message)
             })
     }
+
     return true
 }
 
@@ -833,6 +925,141 @@ const swaggerSpec = {
                 },
             },
         },
+
+        '/api/auth/register': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đăng ký tài khoản sinh viên',
+                description: 'Đăng ký tài khoản mới. Email phải có đuôi @stu.ptit.edu.vn',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['userCode', 'userCodeYear', 'email', 'password', 'fullName'],
+                                properties: {
+                                    userCode: { type: 'string', example: 'B21DCCN001' },
+                                    userCodeYear: { type: 'string', example: '2021' },
+                                    email: { type: 'string', example: 'b21dccn001@stu.ptit.edu.vn' },
+                                    password: { type: 'string', example: 'Password@123' },
+                                    fullName: { type: 'string', example: 'Nguyen Van A' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: {
+                        description: 'Đăng ký thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 201,
+                                    success: true,
+                                    message: 'Đăng ký thành công, vui lòng kiểm tra email',
+                                    data: null
+                                }
+                            }
+                        }
+                    },
+                    400: {
+                        description: 'Dữ liệu không hợp lệ'
+                    },
+                    409: {
+                        description: 'Email hoặc mã sinh viên đã tồn tại'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/verify-email': {
+            get: {
+                tags: ['Auth'],
+                summary: 'Xác thực email',
+                description: 'Xác thực tài khoản thông qua token gửi về email',
+                parameters: [
+                    {
+                        name: 'token',
+                        in: 'query',
+                        required: true,
+                        schema: {
+                            type: 'string'
+                        },
+                        description: 'Verification token được gửi qua email'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Xác thực thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Xác thực email thành công',
+                                    data: null
+                                }
+                            }
+                        }
+                    },
+                    400: {
+                        description: 'Token không hợp lệ hoặc hết hạn'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/login': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đăng nhập',
+                description: 'Đăng nhập bằng email và mật khẩu',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['email', 'password'],
+                                properties: {
+                                    email: { type: 'string', example: 'b21dccn001@stu.ptit.edu.vn' },
+                                    password: { type: 'string', example: 'Password@123' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Đăng nhập thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Đăng nhập thành công',
+                                    data: {
+                                        token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+                                        user: {
+                                            id: '65f2...',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            fullName: 'Nguyen Van A',
+                                            role: 'STUDENT'
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: {
+                        description: 'Sai email hoặc mật khẩu'
+                    }
+                }
+            }
+        },
+
+
     },
 }
 
