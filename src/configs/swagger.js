@@ -6,7 +6,7 @@ import {
     APP_URL_API,
 } from './index.js'
 
-const isDev = NODE_ENV === 'development'
+const isDev = process.env.NODE_ENV === 'development'
 
 const swaggerSpec = {
     openapi: '3.0.3',
@@ -32,12 +32,16 @@ const swaggerSpec = {
     },
 
     servers: [
-        {
-            url: isDev
-                ? `http://localhost:${PORT}`
-                : APP_URL_API,
-            description: isDev ? 'Development server' : 'Production server',
-        },
+    {
+        url:
+        process.env.NODE_ENV === 'development'
+            ? `http://localhost:${PORT}`
+            : process.env.APP_URL_API,
+        description:
+        process.env.NODE_ENV === 'development'
+            ? 'Development server'
+            : 'Production server',
+    },
     ],
 
     tags: [
