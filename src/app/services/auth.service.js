@@ -57,7 +57,8 @@ export const registerService = async (data) => {
     const verifyLink = `${LINK_VERIFY_EMAIL_URL}?token=${verificationToken}`
 
     if (MAIL_ENABLED) {
-        mailTransporter
+        console.log('Sending mail to:', email)
+        await mailTransporter
             .sendMail({
                 from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
                 to: email,
@@ -129,14 +130,11 @@ export const registerService = async (data) => {
                 </html>
                 `,
             })
-            .catch((err) => {
-                console.error('Mail error:', err.message)
-            })
+        
+        console.log('Mail sent successfully')
     }
-
     return true
 }
-
 /**
  * ===============================
  * VERIFY EMAIL
