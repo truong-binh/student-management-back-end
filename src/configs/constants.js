@@ -98,8 +98,6 @@ export const PORT =
     Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
-    assert(MAIL_HOST, assertMsg('MAIL_HOST'))
-    assert(MAIL_PORT, assertMsg('MAIL_PORT'))
     assert(MAIL_USERNAME, assertMsg('MAIL_USERNAME'))
     assert(MAIL_PASSWORD, assertMsg('MAIL_PASSWORD'))
 }
