@@ -8,7 +8,9 @@ const mailTransporter = nodemailer.createTransport({
     auth: {
         user: MAIL_USERNAME,
         pass: MAIL_PASSWORD
-    }
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
 })
 
 export default mailTransporter

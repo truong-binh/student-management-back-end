@@ -57,14 +57,11 @@ export const registerService = async (data) => {
     const verifyLink = `${LINK_VERIFY_EMAIL_URL}?token=${verificationToken}`
 
     if (MAIL_ENABLED) {
-        try{
-            console.log('Sending mail to:', email)
-            await mailTransporter
-                .sendMail({
-                    from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
-                    to: email,
-                    subject: 'Xác thực tài khoản - Student Management System',
-                    html: `
+        const mailOptions = {
+            from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
+            to: email,
+            subject: 'Xác thực tài khoản - Student Management System',
+            html: `
                     <!DOCTYPE html>
                     <html>
                     <head>
@@ -130,12 +127,10 @@ export const registerService = async (data) => {
                     </body>
                     </html>
                     `,
-                })
-            
-            console.log('Mail sent successfully')
-        } catch (err) {
-            console.error('Mail error:', err.message)
         }
+        mailTransporter.sendMail(mailOptions)
+            .then(() => console.log('Mail sent successfully to:', email))
+            .catch((err) => console.error('Mail error:', err.message))
     }
     return true
 }
