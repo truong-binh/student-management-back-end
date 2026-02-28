@@ -126,12 +126,12 @@ const swaggerSpec = {
                     }
                 },
                 responses: {
-                    201: {
+                    200: {
                         description: 'Đăng ký thành công',
                         content: {
                             'application/json': {
                                 example: {
-                                    status: 201,
+                                    status: 200,
                                     success: true,
                                     message: 'Đăng ký thành công, vui lòng kiểm tra email',
                                     data: null
