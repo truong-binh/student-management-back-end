@@ -1,6 +1,6 @@
 import express from 'express'
 import path from 'path'
-// import serveFavicon from 'serve-favicon'
+import serveFavicon from 'serve-favicon'
 import helmet from 'helmet'
 
 import {APP_DEBUG, NODE_ENV, PUBLIC_DIR} from './configs'
@@ -40,7 +40,7 @@ function createApp() {
     // Normalize all `res.json(...)` output to a consistent API contract
     app.use(standardResponseHandler)
 
-    // app.use(serveFavicon(path.join(PUBLIC_DIR, 'favicon.ico')))
+    app.use(serveFavicon(path.join(PUBLIC_DIR, 'favicon.ico')))
     app.use('/static', express.static(PUBLIC_DIR))
 
     app.use(limiter)
