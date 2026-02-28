@@ -7,6 +7,8 @@
 ```
 student-management-back-end/
 ├── .git/
+├── api/
+│   └── [[...slug]].js
 ├── build/
 ├── node_modules/
 ├── private/
@@ -98,10 +100,43 @@ student-management-back-end/
 ├── nodemon.json
 ├── package-lock.json
 ├── package.json
-└── source_dump.txt
+├── source_dump.txt
+└── vercel.json
 ```
 
 ## FILE CONTENTS
+
+### api\[[...slug]].js
+```js
+/**
+ * Vercel serverless handler: mọi request /api, /api/* → Express app.
+ * Chạy sau khi npm run build (output trong build/).
+ */
+const mongoose = require('mongoose')
+
+let cachedApp = null
+
+function getApp() {
+    if (cachedApp) return cachedApp
+    const createApp = require('../build/index.js').default
+    cachedApp = createApp()
+    return cachedApp
+}
+
+async function ensureMongo() {
+    if (mongoose.connection.readyState === 1) return
+    const { MONGODB_URI } = require('../build/configs/constants.js')
+    await mongoose.connect(MONGODB_URI)
+}
+
+module.exports = async function handler(req, res) {
+    await ensureMongo()
+    const app = getApp()
+    if (req.url === '/api' || req.url === '/api/') req.url = '/'
+    return app(req, res)
+}
+
+```
 
 ### src\index.js
 ```js
@@ -442,14 +477,11 @@ export const registerService = async (data) => {
     const verifyLink = `${LINK_VERIFY_EMAIL_URL}?token=${verificationToken}`
 
     if (MAIL_ENABLED) {
-        try{
-            console.log('Sending mail to:', email)
-            await mailTransporter
-                .sendMail({
-                    from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
-                    to: email,
-                    subject: 'Xác thực tài khoản - Student Management System',
-                    html: `
+        const mailOptions = {
+            from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
+            to: email,
+            subject: 'Xác thực tài khoản - Student Management System',
+            html: `
                     <!DOCTYPE html>
                     <html>
                     <head>
@@ -515,12 +547,10 @@ export const registerService = async (data) => {
                     </body>
                     </html>
                     `,
-                })
-            
-            console.log('Mail sent successfully')
-        } catch (err) {
-            console.error('Mail error:', err.message)
         }
+        mailTransporter.sendMail(mailOptions)
+            .then(() => console.log('Mail sent successfully to:', email))
+            .catch((err) => console.error('Mail error:', err.message))
     }
     return true
 }
@@ -794,7 +824,9 @@ const mailTransporter = nodemailer.createTransport({
     auth: {
         user: MAIL_USERNAME,
         pass: MAIL_PASSWORD
-    }
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
 })
 
 export default mailTransporter
