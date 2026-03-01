@@ -100,7 +100,7 @@ if (MAIL_ENABLED) {
 // URL HELPER
 // =====================
 export const LINK_STATIC_URL = `${APP_URL_API}/static/`
-export const LINK_RESET_PASSWORD_URL = `${APP_URL_CLIENT}/reset-password`
+export const LINK_FORGOT_PASSWORD_URL = `${APP_URL_CLIENT}/forgot-password`
 export const LINK_VERIFY_EMAIL_URL = `${APP_URL_CLIENT}/verify-email`
 
 // =====================
