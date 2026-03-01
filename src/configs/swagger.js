@@ -78,12 +78,6 @@ const swaggerSpec = {
         },
     },
 
-    security: [
-        {
-            BearerAuth: [],
-        },
-    ],
-
     paths: {
         '/api/test': {
             get: {
@@ -239,6 +233,96 @@ const swaggerSpec = {
             }
         },
 
+        '/api/auth/forgot-password': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Quên mật khẩu',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['email'],
+                                properties: {
+                                    email: { type: 'string', example: 'abc@stu.ptit.edu.vn' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Gửi email thành công'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/reset-password': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đặt lại mật khẩu',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['token', 'password'],
+                                properties: {
+                                    token: { type: 'string' },
+                                    password: { type: 'string' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Reset thành công'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/change-password': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đổi mật khẩu (yêu cầu đăng nhập)',
+                security: [
+                    {
+                        BearerAuth: []
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['oldPassword', 'newPassword'],
+                                properties: {
+                                    oldPassword: { type: 'string' },
+                                    newPassword: { type: 'string' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Đổi mật khẩu thành công'
+                    },
+                    401: {
+                        description: 'Chưa đăng nhập'
+                    },
+                    400: {
+                        description: 'Mật khẩu cũ không đúng'
+                    }
+                }
+            }
+        },
 
     },
 }

@@ -9,6 +9,7 @@ import {
     JWT_SECRET,
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
+    APP_URL_CLIENT
 } from '@/configs'
 import {abort, generateToken} from '@/utils/helpers'
 
@@ -208,4 +209,103 @@ export const loginService = async ({email, password}) => {
             role: user.role,
         },
     }
+}
+
+/**
+ * ===============================
+ * FORGOT PASSWORD
+ * ===============================
+ */
+export const forgotPasswordService = async (email) => {
+
+    if (!email) {
+        throw new Error('Email không hợp lệ')
+    }
+
+    const user = await User.findOne({ email })
+
+    // Không tiết lộ email có tồn tại hay không
+    if (!user) {
+        return true
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex')
+
+    user.resetPasswordToken = resetToken
+    user.resetPasswordExpires = Date.now() + 60 * 60 * 1000 // 1 giờ
+    await user.save()
+
+    const resetLink = `${APP_URL_CLIENT}?token=${resetToken}`
+
+    if (MAIL_ENABLED) {
+        await sendEmail({
+            to: email,
+            subject: 'Yêu cầu đặt lại mật khẩu',
+            html: `
+                <h2>Đặt lại mật khẩu</h2>
+                <p>Nhấn vào link bên dưới để đặt lại mật khẩu:</p>
+                <a href="${resetLink}">${resetLink}</a>
+                <p>Link có hiệu lực trong 1 giờ.</p>
+            `
+        })
+    }
+
+    return true
+}
+
+/**
+ * ===============================
+ * RESET PASSWORD
+ * ===============================
+ */
+export const resetPasswordService = async (token, newPassword) => {
+
+    if (!token || !newPassword) {
+        throw new Error('Token hoặc mật khẩu không hợp lệ')
+    }
+
+    const user = await User.findOne({
+        resetPasswordToken: token,
+        resetPasswordExpires: { $gt: Date.now() }
+    })
+
+    if (!user) {
+        throw new Error('Token không hợp lệ hoặc đã hết hạn')
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10)
+
+    user.password = hashedPassword
+    user.resetPasswordToken = null
+    user.resetPasswordExpires = null
+
+    await user.save()
+
+    return true
+}
+
+export const changePasswordService = async (userId, oldPassword, newPassword) => {
+
+    if (!oldPassword || !newPassword) {
+        throw new Error('Thiếu mật khẩu')
+    }
+
+    const user = await User.findById(userId)
+
+    if (!user) {
+        throw new Error('Người dùng không tồn tại')
+    }
+
+    const isMatch = await bcrypt.compare(oldPassword, user.password)
+
+    if (!isMatch) {
+        throw new Error('Mật khẩu cũ không đúng')
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10)
+
+    user.password = hashedPassword
+    await user.save()
+
+    return true
 }
