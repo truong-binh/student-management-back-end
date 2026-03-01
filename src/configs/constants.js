@@ -81,25 +81,19 @@ export const MONGODB_URI = process.env.MONGODB_URI
 assert(!_.isEmpty(MONGODB_URI), assertMsg('MONGODB_URI'))
 
 // =====================
-// MAIL CONFIG (ENABLE / DISABLE)
+// MAIL CONFIG (SENDGRID)
 // =====================
 export const MAIL_ENABLED = process.env.MAIL_ENABLED === 'true'
 
-export const MAIL_HOST = process.env.MAIL_HOST || null
-export const MAIL_PORT = process.env.MAIL_PORT || null
-export const MAIL_SECURE = process.env.MAIL_SECURE === 'true'
-export const MAIL_USERNAME = process.env.MAIL_USERNAME || null
-export const MAIL_PASSWORD = process.env.MAIL_PASSWORD || null
-export const MAIL_FROM_ADDRESS =
-  process.env.MAIL_FROM_ADDRESS || MAIL_USERNAME
-export const MAIL_FROM_NAME =
-  process.env.MAIL_FROM_NAME || APP_NAME
-export const PORT =
-    Number(process.env.PORT) || 5000
+export const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || null
+export const MAIL_FROM_ADDRESS = process.env.MAIL_FROM_ADDRESS || null
+export const MAIL_FROM_NAME = process.env.MAIL_FROM_NAME || APP_NAME
+
+export const PORT = Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
-    assert(MAIL_USERNAME, assertMsg('MAIL_USERNAME'))
-    assert(MAIL_PASSWORD, assertMsg('MAIL_PASSWORD'))
+    assert(SENDGRID_API_KEY, assertMsg('SENDGRID_API_KEY'))
+    assert(MAIL_FROM_ADDRESS, assertMsg('MAIL_FROM_ADDRESS'))
 }
 
 // =====================
