@@ -1,7 +1,10 @@
 import {
     registerService,
     verifyEmailService,
-    loginService
+    loginService,
+    forgotPasswordService,
+    resetPasswordService,
+    changePasswordService
 } from '../services/auth.service'
 
 export const register = async (req, res) => {
@@ -33,5 +36,41 @@ export const login = async (req, res) => {
         success: true,
         message: 'Đăng nhập thành công',
         data: result
+    })
+}
+
+export const forgotPassword = async (req, res) => {
+
+    const { email } = req.body
+
+    await forgotPasswordService(email)
+
+    return res.json({
+        success: true,
+        message: 'Nếu email tồn tại, link đặt lại mật khẩu đã được gửi'
+    })
+}
+
+export const resetPassword = async (req, res) => {
+
+    const { token, password } = req.body
+
+    await resetPasswordService(token, password)
+
+    return res.json({
+        success: true,
+        message: 'Đặt lại mật khẩu thành công'
+    })
+}
+
+export const changePassword = async (req, res) => {
+
+    const { oldPassword, newPassword } = req.body
+
+    await changePasswordService(req.user.id, oldPassword, newPassword)
+
+    return res.json({
+        success: true,
+        message: 'Đổi mật khẩu thành công'
     })
 }

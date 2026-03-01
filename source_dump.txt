@@ -295,7 +295,10 @@ if (process.env.__ESLINT__ === 'true') {
 import {
     registerService,
     verifyEmailService,
-    loginService
+    loginService,
+    forgotPasswordService,
+    resetPasswordService,
+    changePasswordService
 } from '../services/auth.service'
 
 export const register = async (req, res) => {
@@ -330,6 +333,41 @@ export const login = async (req, res) => {
     })
 }
 
+export const forgotPassword = async (req, res) => {
+
+    const { email } = req.body
+
+    await forgotPasswordService(email)
+
+    return res.json({
+        success: true,
+        message: 'Nếu email tồn tại, link đặt lại mật khẩu đã được gửi'
+    })
+}
+
+export const resetPassword = async (req, res) => {
+
+    const { token, password } = req.body
+
+    await resetPasswordService(token, password)
+
+    return res.json({
+        success: true,
+        message: 'Đặt lại mật khẩu thành công'
+    })
+}
+
+export const changePassword = async (req, res) => {
+
+    const { oldPassword, newPassword } = req.body
+
+    await changePasswordService(req.user.id, oldPassword, newPassword)
+
+    return res.json({
+        success: true,
+        message: 'Đổi mật khẩu thành công'
+    })
+}
 ```
 
 ### src\app\controllers\course.controller.js
@@ -431,6 +469,7 @@ import {
     JWT_SECRET,
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
+    APP_URL_CLIENT
 } from '@/configs'
 import {abort, generateToken} from '@/utils/helpers'
 
@@ -632,6 +671,104 @@ export const loginService = async ({email, password}) => {
     }
 }
 
+/**
+ * ===============================
+ * FORGOT PASSWORD
+ * ===============================
+ */
+export const forgotPasswordService = async (email) => {
+
+    if (!email) {
+        throw new Error('Email không hợp lệ')
+    }
+
+    const user = await User.findOne({ email })
+
+    // Không tiết lộ email có tồn tại hay không
+    if (!user) {
+        return true
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex')
+
+    user.resetPasswordToken = resetToken
+    user.resetPasswordExpires = Date.now() + 60 * 60 * 1000 // 1 giờ
+    await user.save()
+
+    const resetLink = `${APP_URL_CLIENT}?token=${resetToken}`
+
+    if (MAIL_ENABLED) {
+        await sendEmail({
+            to: email,
+            subject: 'Yêu cầu đặt lại mật khẩu',
+            html: `
+                <h2>Đặt lại mật khẩu</h2>
+                <p>Nhấn vào link bên dưới để đặt lại mật khẩu:</p>
+                <a href="${resetLink}">${resetLink}</a>
+                <p>Link có hiệu lực trong 1 giờ.</p>
+            `
+        })
+    }
+
+    return true
+}
+
+/**
+ * ===============================
+ * RESET PASSWORD
+ * ===============================
+ */
+export const resetPasswordService = async (token, newPassword) => {
+
+    if (!token || !newPassword) {
+        throw new Error('Token hoặc mật khẩu không hợp lệ')
+    }
+
+    const user = await User.findOne({
+        resetPasswordToken: token,
+        resetPasswordExpires: { $gt: Date.now() }
+    })
+
+    if (!user) {
+        throw new Error('Token không hợp lệ hoặc đã hết hạn')
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10)
+
+    user.password = hashedPassword
+    user.resetPasswordToken = null
+    user.resetPasswordExpires = null
+
+    await user.save()
+
+    return true
+}
+
+export const changePasswordService = async (userId, oldPassword, newPassword) => {
+
+    if (!oldPassword || !newPassword) {
+        throw new Error('Thiếu mật khẩu')
+    }
+
+    const user = await User.findById(userId)
+
+    if (!user) {
+        throw new Error('Người dùng không tồn tại')
+    }
+
+    const isMatch = await bcrypt.compare(oldPassword, user.password)
+
+    if (!isMatch) {
+        throw new Error('Mật khẩu cũ không đúng')
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10)
+
+    user.password = hashedPassword
+    await user.save()
+
+    return true
+}
 ```
 
 ### src\app\services\course.service.js
@@ -927,12 +1064,6 @@ const swaggerSpec = {
         },
     },
 
-    security: [
-        {
-            BearerAuth: [],
-        },
-    ],
-
     paths: {
         '/api/test': {
             get: {
@@ -1088,6 +1219,96 @@ const swaggerSpec = {
             }
         },
 
+        '/api/auth/forgot-password': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Quên mật khẩu',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['email'],
+                                properties: {
+                                    email: { type: 'string', example: 'abc@stu.ptit.edu.vn' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Gửi email thành công'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/reset-password': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đặt lại mật khẩu',
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['token', 'password'],
+                                properties: {
+                                    token: { type: 'string' },
+                                    password: { type: 'string' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Reset thành công'
+                    }
+                }
+            }
+        },
+
+        '/api/auth/change-password': {
+            post: {
+                tags: ['Auth'],
+                summary: 'Đổi mật khẩu (yêu cầu đăng nhập)',
+                security: [
+                    {
+                        BearerAuth: []
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['oldPassword', 'newPassword'],
+                                properties: {
+                                    oldPassword: { type: 'string' },
+                                    newPassword: { type: 'string' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Đổi mật khẩu thành công'
+                    },
+                    401: {
+                        description: 'Chưa đăng nhập'
+                    },
+                    400: {
+                        description: 'Mật khẩu cũ không đúng'
+                    }
+                }
+            }
+        },
 
     },
 }
@@ -1537,6 +1758,8 @@ const UserSchema = new mongoose.Schema({
     },
     verificationToken: String,
     verificationTokenExpires: Date,
+    resetPasswordToken: String,
+    resetPasswordExpires: Date,
 
 }, { timestamps: true })
 
@@ -1585,8 +1808,14 @@ import { Router } from 'express'
 import {
     register,
     verifyEmail,
-    login
+    login,
+    forgotPassword,
+    resetPassword,
+    changePassword
 } from '@/app/controllers/auth.controller'
+
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+
 import { asyncHandler } from '@/utils/helpers'
 
 const authRouter = Router()
@@ -1594,6 +1823,13 @@ const authRouter = Router()
 authRouter.post('/register', asyncHandler(register))
 authRouter.get('/verify-email', asyncHandler(verifyEmail))
 authRouter.post('/login', asyncHandler(login))
+authRouter.post('/forgot-password', asyncHandler(forgotPassword))
+authRouter.post('/reset-password', asyncHandler(resetPassword))
+authRouter.post(
+    '/change-password',
+    authMiddleware,
+    asyncHandler(changePassword)
+)
 
 export default authRouter
 
