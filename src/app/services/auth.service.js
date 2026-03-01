@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 import User from '@/models/user'
-import mailTransporter from '@/configs/mail-transporter'
+import { sendEmail } from './email.service'
 import {
     MAIL_ENABLED,
     MAIL_FROM_ADDRESS,
@@ -57,11 +57,11 @@ export const registerService = async (data) => {
     const verifyLink = `${LINK_VERIFY_EMAIL_URL}?token=${verificationToken}`
 
     if (MAIL_ENABLED) {
-        const mailOptions = {
-            from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
-            to: email,
-            subject: 'Xác thực tài khoản - Student Management System',
-            html: `
+        try {
+            await sendEmail({
+                to: email,
+                subject: 'Xác thực tài khoản - Student Management System',
+                html: `
                     <!DOCTYPE html>
                     <html>
                     <head>
@@ -127,11 +127,14 @@ export const registerService = async (data) => {
                     </body>
                     </html>
                     `,
+            })
+
+            console.log('Mail sent successfully to:', email)
+        } catch (err) {
+            console.error('Mail error:', err.message)
         }
-        mailTransporter.sendMail(mailOptions)
-            .then(() => console.log('Mail sent successfully to:', email))
-            .catch((err) => console.error('Mail error:', err.message))
     }
+
     return true
 }
 /**
