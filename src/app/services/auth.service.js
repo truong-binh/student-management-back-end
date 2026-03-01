@@ -240,13 +240,58 @@ export const forgotPasswordService = async (email) => {
     if (MAIL_ENABLED) {
         await sendEmail({
             to: email,
-            subject: 'Yêu cầu đặt lại mật khẩu',
+            subject: 'Yêu cầu đặt lại mật khẩu - Student Management',
             html: `
-                <h2>Đặt lại mật khẩu</h2>
-                <p>Nhấn vào link bên dưới để đặt lại mật khẩu:</p>
-                <a href="${resetLink}">${resetLink}</a>
-                <p>Link có hiệu lực trong 1 giờ.</p>
-            `
+        <div style="font-family: Arial, sans-serif; background-color:#f4f6f8; padding:40px 0;">
+            <div style="max-width:600px; margin:0 auto; background:#ffffff; padding:30px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.05);">
+                
+                <h2 style="color:#2c3e50; margin-bottom:20px;">
+                    🔐 Yêu cầu đặt lại mật khẩu
+                </h2>
+
+                <p style="font-size:15px; color:#555;">
+                    Xin chào,
+                </p>
+
+                <p style="font-size:15px; color:#555;">
+                    Chúng tôi đã nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.
+                    Vui lòng nhấn nút bên dưới để tiếp tục.
+                </p>
+
+                <div style="text-align:center; margin:30px 0;">
+                    <a href="${resetLink}"
+                        style="
+                            background-color:#2563eb;
+                            color:#ffffff;
+                            padding:12px 24px;
+                            text-decoration:none;
+                            border-radius:6px;
+                            font-size:16px;
+                            display:inline-block;
+                        ">
+                        Đặt lại mật khẩu
+                    </a>
+                </div>
+
+                <p style="font-size:14px; color:#777;">
+                    Link này sẽ hết hạn sau <strong>1 giờ</strong>.
+                </p>
+
+                <hr style="margin:30px 0; border:none; border-top:1px solid #eee;" />
+
+                <p style="font-size:13px; color:#999;">
+                    Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.
+                    Tài khoản của bạn vẫn an toàn.
+                </p>
+
+                <p style="font-size:13px; color:#999; margin-top:20px;">
+                    Trân trọng,<br/>
+                    <strong>Student Management</strong>
+                </p>
+
+            </div>
+        </div>
+        `
         })
     }
 
