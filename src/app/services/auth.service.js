@@ -4,13 +4,11 @@ import User from '@/models/user'
 import { sendEmail } from './email.service'
 import {
     MAIL_ENABLED,
-    MAIL_FROM_ADDRESS,
     LINK_VERIFY_EMAIL_URL,
     LINK_FORGOT_PASSWORD_URL,
     JWT_SECRET,
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
-    APP_URL_CLIENT
 } from '@/configs'
 import {abort, generateToken} from '@/utils/helpers'
 
