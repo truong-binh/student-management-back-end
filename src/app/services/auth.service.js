@@ -6,6 +6,7 @@ import {
     MAIL_ENABLED,
     MAIL_FROM_ADDRESS,
     LINK_VERIFY_EMAIL_URL,
+    LINK_FORGOT_PASSWORD_URL,
     JWT_SECRET,
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
@@ -235,7 +236,7 @@ export const forgotPasswordService = async (email) => {
     user.resetPasswordExpires = Date.now() + 60 * 60 * 1000 // 1 giờ
     await user.save()
 
-    const resetLink = `${APP_URL_CLIENT}?token=${resetToken}`
+    const resetLink = `${LINK_FORGOT_PASSWORD_URL}?token=${resetToken}`
 
     if (MAIL_ENABLED) {
         await sendEmail({
