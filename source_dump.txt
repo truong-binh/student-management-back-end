@@ -36,6 +36,7 @@ student-management-back-end/
 │   │       ├── attendance.service.js
 │   │       ├── auth.service.js
 │   │       ├── course.service.js
+│   │       ├── email.service.js
 │   │       ├── notification.service.js
 │   │       ├── submission.service.js
 │   │       └── user.service.js
@@ -43,7 +44,6 @@ student-management-back-end/
 │   │   ├── constants.js
 │   │   ├── index.js
 │   │   ├── joi.config.js
-│   │   ├── mail-transporter.js
 │   │   ├── mongodb.js
 │   │   └── swagger.js
 │   ├── handlers/
@@ -64,6 +64,8 @@ student-management-back-end/
 │   │   ├── notification.js
 │   │   ├── submission.js
 │   │   └── user.js
+│   ├── providers/
+│   │   └── sendgrid.provider.js
 │   ├── routes/
 │   │   ├── assignment.route.js
 │   │   ├── attendance.route.js
@@ -421,7 +423,7 @@ export const authorize = (...roles) => {
 import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 import User from '@/models/user'
-import mailTransporter from '@/configs/mail-transporter'
+import { sendEmail } from './email.service'
 import {
     MAIL_ENABLED,
     MAIL_FROM_ADDRESS,
@@ -477,11 +479,11 @@ export const registerService = async (data) => {
     const verifyLink = `${LINK_VERIFY_EMAIL_URL}?token=${verificationToken}`
 
     if (MAIL_ENABLED) {
-        const mailOptions = {
-            from: `"Student Management System" <${MAIL_FROM_ADDRESS}>`,
-            to: email,
-            subject: 'Xác thực tài khoản - Student Management System',
-            html: `
+        try {
+            await sendEmail({
+                to: email,
+                subject: 'Xác thực tài khoản - Student Management System',
+                html: `
                     <!DOCTYPE html>
                     <html>
                     <head>
@@ -547,11 +549,14 @@ export const registerService = async (data) => {
                     </body>
                     </html>
                     `,
+            })
+
+            console.log('Mail sent successfully to:', email)
+        } catch (err) {
+            console.error('Mail error:', err.message)
         }
-        mailTransporter.sendMail(mailOptions)
-            .then(() => console.log('Mail sent successfully to:', email))
-            .catch((err) => console.error('Mail error:', err.message))
     }
+
     return true
 }
 /**
@@ -631,6 +636,22 @@ export const loginService = async ({email, password}) => {
 
 ### src\app\services\course.service.js
 ```js
+
+```
+
+### src\app\services\email.service.js
+```js
+import { sendWithSendGrid } from '@/providers/sendgrid.provider'
+import { MAIL_FROM_ADDRESS } from '@/configs'
+
+export const sendEmail = async ({ to, subject, html }) => {
+    await sendWithSendGrid({
+        to,
+        subject,
+        html,
+        from: `Student Management System <${MAIL_FROM_ADDRESS}>`,
+    })
+}
 
 ```
 
@@ -734,25 +755,19 @@ export const MONGODB_URI = process.env.MONGODB_URI
 assert(!_.isEmpty(MONGODB_URI), assertMsg('MONGODB_URI'))
 
 // =====================
-// MAIL CONFIG (ENABLE / DISABLE)
+// MAIL CONFIG (SENDGRID)
 // =====================
 export const MAIL_ENABLED = process.env.MAIL_ENABLED === 'true'
 
-export const MAIL_HOST = process.env.MAIL_HOST || null
-export const MAIL_PORT = process.env.MAIL_PORT || null
-export const MAIL_SECURE = process.env.MAIL_SECURE === 'true'
-export const MAIL_USERNAME = process.env.MAIL_USERNAME || null
-export const MAIL_PASSWORD = process.env.MAIL_PASSWORD || null
-export const MAIL_FROM_ADDRESS =
-  process.env.MAIL_FROM_ADDRESS || MAIL_USERNAME
-export const MAIL_FROM_NAME =
-  process.env.MAIL_FROM_NAME || APP_NAME
-export const PORT =
-    Number(process.env.PORT) || 5000
+export const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || null
+export const MAIL_FROM_ADDRESS = process.env.MAIL_FROM_ADDRESS || null
+export const MAIL_FROM_NAME = process.env.MAIL_FROM_NAME || APP_NAME
+
+export const PORT = Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
-    assert(MAIL_USERNAME, assertMsg('MAIL_USERNAME'))
-    assert(MAIL_PASSWORD, assertMsg('MAIL_PASSWORD'))
+    assert(SENDGRID_API_KEY, assertMsg('SENDGRID_API_KEY'))
+    assert(MAIL_FROM_ADDRESS, assertMsg('MAIL_FROM_ADDRESS'))
 }
 
 // =====================
@@ -795,7 +810,6 @@ dotenv.config()
 export * from './constants'
 
 export { default as mongodb } from './mongodb'
-export { default as mailTransporter } from './mail-transporter'
 export * from './joi.config'
 
 ```
@@ -808,22 +822,6 @@ export const JOI_DEFAULT_OPTIONS = {
     stripUnknown: true,
 }
 
-```
-
-### src\configs\mail-transporter.js
-```js
-import nodemailer from 'nodemailer'
-import { MAIL_USERNAME, MAIL_PASSWORD } from '@/configs'
-
-const mailTransporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: MAIL_USERNAME,
-        pass: MAIL_PASSWORD
-    }
-})
-
-export default mailTransporter
 ```
 
 ### src\configs\mongodb.js
@@ -1544,6 +1542,23 @@ const UserSchema = new mongoose.Schema({
 
 module.exports = mongoose.model('User', UserSchema)
 
+```
+
+### src\providers\sendgrid.provider.js
+```js
+import sgMail from '@sendgrid/mail'
+import { SENDGRID_API_KEY } from '@/configs'
+
+sgMail.setApiKey(SENDGRID_API_KEY)
+
+export const sendWithSendGrid = async ({ to, subject, html, from }) => {
+    await sgMail.send({
+        to,
+        from,
+        subject,
+        html,
+    })
+}
 ```
 
 ### src\routes\assignment.route.js
