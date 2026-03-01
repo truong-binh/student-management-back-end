@@ -3,7 +3,6 @@ import {
     APP_NAME,
     NODE_ENV,
     PORT,
-    APP_URL_API,
 } from './index.js'
 
 const isDev = process.env.NODE_ENV === 'development'
@@ -20,7 +19,7 @@ const swaggerSpec = {
 - Authentication & Authorization (JWT)
 - Course management
 - Attendance & assignment tracking
-- Role-based access (Admin / Teacher / Student)
+- Role-based access (Teacher / Student)
 
 ### Environment
 - Mode: **${NODE_ENV}**
