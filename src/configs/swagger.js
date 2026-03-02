@@ -78,6 +78,9 @@ const swaggerSpec = {
     },
 
     paths: {
+        // ==========================================
+        // TEST APIs
+        // ==========================================
         '/api/test': {
             get: {
                 tags: ['Test'],
@@ -99,6 +102,9 @@ const swaggerSpec = {
             },
         },
 
+        // ==========================================
+        // AUTH APIs
+        // ==========================================
         '/api/auth/register': {
             post: {
                 tags: ['Auth'],
@@ -322,6 +328,137 @@ const swaggerSpec = {
                 }
             }
         },
+        // COURSE APIs  
+        '/api/courses': {
+            get: {
+                tags: ['Course'],
+                summary: 'Lấy danh sách khóa học',
+                description: 'Yêu cầu đăng nhập. Hiển thị toàn bộ danh sách khóa học (kèm thông tin giảng viên).',
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy danh sách khóa học thành công',
+                                    data: []
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            },
+            post: {
+                tags: ['Course'],
+                summary: 'Tạo khóa học mới',
+                description: 'Chỉ LECTURER mới được phép tạo. Thông tin giảng viên sẽ tự động lấy từ Token.',
+                security: [{ BearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['courseCode', 'courseName'],
+                                properties: {
+                                    courseCode: { type: 'string', example: 'INT1332' },
+                                    courseName: { type: 'string', example: 'Lập trình Web' },
+                                    semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
+                                    credits: { type: 'number', example: 3 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Tạo khóa học thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+
+        '/api/courses/{id}': {
+            get: {
+                tags: ['Course'],
+                summary: 'Xem chi tiết khóa học',
+                description: 'Lấy thông tin của một khóa học dựa vào ID.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: { description: 'Thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            },
+            put: {
+                tags: ['Course'],
+                summary: 'Cập nhật khóa học',
+                description: 'Chỉ LECTURER mới được phép cập nhật thông tin.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    courseName: { type: 'string', example: 'Lập trình Web nâng cao' },
+                                    semester: { type: 'string', example: 'Học kỳ 2 - 2026' },
+                                    credits: { type: 'number', example: 4 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            },
+            delete: {
+                tags: ['Course'],
+                summary: 'Xóa khóa học',
+                description: 'Xóa vĩnh viễn khóa học. Chỉ LECTURER được thao tác.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        }
 
     },
 }
