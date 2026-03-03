@@ -3,16 +3,14 @@ import { APP_URL_CLIENT, APP_URL_API } from '@/configs'
 
 export default cors({
     origin: function (origin, callback) {
-        // Loại bỏ dấu / ở cuối nếu có
-        const normalize = (url) => url ? url.replace(/\/$/, '') : url
         const allowedOrigins = [
-            normalize(APP_URL_CLIENT),
-            normalize(APP_URL_API)
+            APP_URL_CLIENT,
+            APP_URL_API
         ]
 
         if (!origin) return callback(null, true)
 
-        if (allowedOrigins.includes(normalize(origin))) {
+        if (allowedOrigins.includes(origin)) {
             callback(null, true)
         } else {
             callback(new Error('Not allowed by CORS'))
