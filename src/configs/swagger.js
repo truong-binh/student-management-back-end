@@ -30,6 +30,7 @@ const swaggerSpec = {
         },
     },
 
+    // ...existing code...
     servers: [
         {
             url:
@@ -78,6 +79,232 @@ const swaggerSpec = {
     },
 
     paths: {
+        '/api/users': {
+            get: {
+                tags: ['User'],
+                summary: 'Lấy danh sách người dùng (chỉ LECTURER)',
+                description: 'Trả về danh sách tất cả người dùng. Chỉ LECTURER được phép.',
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Danh sách người dùng',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: [
+                                        {
+                                            id: '65f2...',
+                                            userCode: 'B21DCCN001',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            fullName: 'Nguyen Van A',
+                                            role: 'LECTURER',
+                                            status: 'ACTIVE'
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            },
+            post: {
+                tags: ['User'],
+                summary: 'Tạo mới người dùng',
+                description: 'Chỉ LECTURER được phép tạo mới người dùng. Mật khẩu sẽ được hash bằng bcrypt.',
+                security: [{ BearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['userCode', 'userCodeYear', 'email', 'password', 'fullName', 'role'],
+                                properties: {
+                                    userCode: { type: 'string', example: 'B21DCCN002' },
+                                    userCodeYear: { type: 'string', example: '2022' },
+                                    email: { type: 'string', example: 'b21dccn002@stu.ptit.edu.vn' },
+                                    password: { type: 'string', example: 'Password@123' },
+                                    fullName: { type: 'string', example: 'Nguyen Van B' },
+                                    role: { type: 'string', enum: ['STUDENT', 'LECTURER'], example: 'STUDENT' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: {
+                        description: 'Tạo người dùng thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        userCode: 'B21DCCN002',
+                                        email: 'b21dccn002@stu.ptit.edu.vn',
+                                        fullName: 'Nguyen Van B',
+                                        role: 'STUDENT',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    400: { $ref: '#/components/responses/ValidationError' },
+                    409: { description: 'Email hoặc mã người dùng đã tồn tại' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+        '/api/users/{id}': {
+            get: {
+                tags: ['User'],
+                summary: 'Lấy thông tin người dùng theo ID',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Thông tin người dùng',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        userCode: 'B21DCCN001',
+                                        email: 'b21dccn001@stu.ptit.edu.vn',
+                                        fullName: 'Nguyen Van A',
+                                        role: 'LECTURER',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            },
+            put: {
+                tags: ['User'],
+                summary: 'Cập nhật thông tin người dùng',
+                description: 'Chỉ LECTURER được phép cập nhật thông tin người dùng.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    userCode: { type: 'string' },
+                                    userCodeYear: { type: 'string' },
+                                    email: { type: 'string' },
+                                    password: { type: 'string' },
+                                    fullName: { type: 'string' },
+                                    role: { type: 'string', enum: ['STUDENT', 'LECTURER'] },
+                                    status: { type: 'string', enum: ['ACTIVE', 'INACTIVE'] }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Cập nhật thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        userCode: 'B21DCCN001',
+                                        email: 'b21dccn001@stu.ptit.edu.vn',
+                                        fullName: 'Nguyen Van A',
+                                        role: 'LECTURER',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+        '/api/users/{id}/status': {
+            patch: {
+                tags: ['User'],
+                summary: 'Cập nhật trạng thái ACTIVE/INACTIVE',
+                description: 'Chỉ LECTURER được phép cập nhật trạng thái người dùng.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['status'],
+                                properties: {
+                                    status: { type: 'string', enum: ['ACTIVE', 'INACTIVE'], example: 'ACTIVE' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Cập nhật trạng thái thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
         '/api/test': {
             get: {
                 tags: ['Test'],
