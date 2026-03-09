@@ -73,7 +73,7 @@ export const updateCourse = async (req, res) => {
 }
 
 export const deleteCourse = async (req, res) => {
-    if (!checkLecturerRole(req, res)) return
+    //if (!checkLecturerRole(req, res)) return
 
     await deleteCourseService(req.params.id)
 
