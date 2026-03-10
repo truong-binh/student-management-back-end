@@ -2,7 +2,7 @@ import { Router } from 'express'
 import {
     getList,
     getById,
-    create,
+    // create,
     update,
     updateStatus,
 } from '@/app/controllers/user.controller'
@@ -15,7 +15,7 @@ const router = Router()
 
 router.get('/', authMiddleware, authorize('LECTURER'), asyncHandler(getList))
 router.get('/:id', authMiddleware, asyncHandler(getById))
-router.post('/', authMiddleware, authorize('LECTURER'), asyncHandler(create))
+// router.post('/', authMiddleware, authorize('LECTURER'), asyncHandler(create))
 router.put('/:id', authMiddleware, authorize('LECTURER'), asyncHandler(update))
 router.patch('/:id/status', authMiddleware, authorize('LECTURER'), asyncHandler(updateStatus))
 
