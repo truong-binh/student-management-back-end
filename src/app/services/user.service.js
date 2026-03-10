@@ -3,8 +3,13 @@ import User from '@/models/user'
 import { abort } from '@/utils/helpers'
 
 export const listUsers = async (query = {}) => {
-    const users = await User.find(query).select('-password')
-    return users
+    if (query.role==='LECTURER') {
+        const users = await User.find(query).select('-password')
+        return users
+    }else {
+        return 'Không có quyền truy cập danh sách người dùng'
+    }
+    
 }
 
 export const getUserById = async (id) => {
