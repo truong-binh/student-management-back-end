@@ -3,13 +3,8 @@ import User from '@/models/user'
 import { abort } from '@/utils/helpers'
 
 export const listUsers = async (query = {}) => {
-    if (query.role==='LECTURER') {
-        const users = await User.find(query).select('-password')
-        return users
-    }else {
-        return 'Không có quyền truy cập danh sách người dùng'
-    }
-    
+    const users = await User.find(query).select('-password')
+    return users
 }
 
 export const getUserById = async (id) => {
@@ -18,36 +13,36 @@ export const getUserById = async (id) => {
     return user
 }
 
-export const createUser = async (data) => {
-    const { userCode, userCodeYear, email, password, fullName, role } = data
+// export const createUser = async (data) => {
+//     const { userCode, userCodeYear, email, password, fullName, role } = data
 
-    if (!userCode || !email || !password || !fullName || !role) {
-        abort(400, 'Thiếu thông tin tạo người dùng')
-    }
+//     if (!userCode || !email || !password || !fullName || !role) {
+//         abort(400, 'Thiếu thông tin tạo người dùng')
+//     }
 
-    const existingEmail = await User.findOne({ email })
-    if (existingEmail) abort(409, 'Email đã tồn tại')
+//     const existingEmail = await User.findOne({ email })
+//     if (existingEmail) abort(409, 'Email đã tồn tại')
 
-    const existingUserCode = await User.findOne({ userCode })
-    if (existingUserCode) abort(409, 'Mã người dùng đã tồn tại')
+//     const existingUserCode = await User.findOne({ userCode })
+//     if (existingUserCode) abort(409, 'Mã người dùng đã tồn tại')
 
-    const hashed = await bcrypt.hash(password, 10)
+//     const hashed = await bcrypt.hash(password, 10)
 
-    const created = await User.create({
-        userCode,
-        userCodeYear,
-        email,
-        password: hashed,
-        fullName,
-        role,
-        status: 'ACTIVE',
-        emailVerified: true,
-    })
+//     const created = await User.create({
+//         userCode,
+//         userCodeYear,
+//         email,
+//         password: hashed,
+//         fullName,
+//         role,
+//         status: 'ACTIVE',
+//         emailVerified: true,
+//     })
 
-    const result = created.toObject()
-    delete result.password
-    return result
-}
+//     const result = created.toObject()
+//     delete result.password
+//     return result
+// }
 
 export const updateUser = async (id, data) => {
     const update = { ...data }
@@ -62,9 +57,11 @@ export const updateUser = async (id, data) => {
 }
 
 export const updateUserStatus = async (id, status) => {
+
     if (!['ACTIVE', 'INACTIVE'].includes(status)) abort(400, 'Trạng thái không hợp lệ')
     const user = await User.findById(id)
     if (!user) abort(404, 'Người dùng không tồn tại')
+    if(user.role === 'LECTURER') abort(403, 'Không thể thay đổi trạng thái của LECTURER')
     user.status = status
     await user.save()
     const result = user.toObject()
@@ -75,7 +72,7 @@ export const updateUserStatus = async (id, status) => {
 export default {
     listUsers,
     getUserById,
-    createUser,
+    // createUser,
     updateUser,
     updateUserStatus,
 }

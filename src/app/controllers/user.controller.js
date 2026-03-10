@@ -1,7 +1,7 @@
 import {
     listUsers,
     getUserById,
-    createUser,
+    // createUser,
     updateUser,
     updateUserStatus,
 } from '../services/user.service'
@@ -17,10 +17,10 @@ export const getById = async (req, res) => {
     return res.json({ success: true, data: user })
 }
 
-export const create = async (req, res) => {
-    const created = await createUser(req.body)
-    return res.status(201).json({ success: true, data: created })
-}
+// export const create = async (req, res) => {
+//     const created = await createUser(req.body)
+//     return res.status(201).json({ success: true, data: created })
+// }
 
 export const update = async (req, res) => {
     const { id } = req.params
