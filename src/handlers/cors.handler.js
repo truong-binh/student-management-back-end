@@ -1,4 +1,5 @@
 import cors from 'cors'
+
 import { APP_URL_CLIENT, APP_URL_API } from '@/configs'
 
 export default cors({
@@ -9,14 +10,18 @@ export default cors({
             normalize(APP_URL_CLIENT),
             normalize(APP_URL_API)
         ]
-
         if (!origin) return callback(null, true)
 
         if (allowedOrigins.includes(normalize(origin))) {
             callback(null, true)
         } else {
+
             callback(new Error('Not allowed by CORS'))
+
         }
+
     },
+
     credentials: true,
 })
+
