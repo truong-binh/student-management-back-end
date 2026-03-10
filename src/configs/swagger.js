@@ -79,7 +79,7 @@ const swaggerSpec = {
     },
 
     paths: {
-        '/api/users': {
+        '/api/users/admin': {
             get: {
                 tags: ['User'],
                 summary: 'Lấy danh sách người dùng (chỉ LECTURER)',
@@ -106,55 +106,6 @@ const swaggerSpec = {
                             }
                         }
                     },
-                    401: { $ref: '#/components/responses/UnauthorizedError' },
-                    403: { $ref: '#/components/responses/ForbiddenError' }
-                }
-            },
-            post: {
-                tags: ['User'],
-                summary: 'Tạo mới người dùng',
-                description: 'Chỉ LECTURER được phép tạo mới người dùng. Mật khẩu sẽ được hash bằng bcrypt.',
-                security: [{ BearerAuth: [] }],
-                requestBody: {
-                    required: true,
-                    content: {
-                        'application/json': {
-                            schema: {
-                                type: 'object',
-                                required: ['userCode', 'userCodeYear', 'email', 'password', 'fullName', 'role'],
-                                properties: {
-                                    userCode: { type: 'string', example: 'B21DCCN002' },
-                                    userCodeYear: { type: 'string', example: '2022' },
-                                    email: { type: 'string', example: 'b21dccn002@stu.ptit.edu.vn' },
-                                    password: { type: 'string', example: 'Password@123' },
-                                    fullName: { type: 'string', example: 'Nguyen Van B' },
-                                    role: { type: 'string', enum: ['STUDENT', 'LECTURER'], example: 'STUDENT' }
-                                }
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    201: {
-                        description: 'Tạo người dùng thành công',
-                        content: {
-                            'application/json': {
-                                example: {
-                                    success: true,
-                                    data: {
-                                        id: '65f2...',
-                                        userCode: 'B21DCCN002',
-                                        email: 'b21dccn002@stu.ptit.edu.vn',
-                                        fullName: 'Nguyen Van B',
-                                        role: 'STUDENT',
-                                        status: 'ACTIVE'
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    400: { $ref: '#/components/responses/ValidationError' },
-                    409: { description: 'Email hoặc mã người dùng đã tồn tại' },
                     401: { $ref: '#/components/responses/UnauthorizedError' },
                     403: { $ref: '#/components/responses/ForbiddenError' }
                 }
@@ -196,10 +147,12 @@ const swaggerSpec = {
                     404: { $ref: '#/components/responses/NotFoundError' },
                     401: { $ref: '#/components/responses/UnauthorizedError' }
                 }
-            },
+            }
+        },
+        '/api/users/admin/{id}': {
             put: {
                 tags: ['User'],
-                summary: 'Cập nhật thông tin người dùng',
+                summary: 'Cập nhật thông tin người dùng (Admin)',
                 description: 'Chỉ LECTURER được phép cập nhật thông tin người dùng.',
                 security: [{ BearerAuth: [] }],
                 parameters: [
@@ -255,10 +208,10 @@ const swaggerSpec = {
                 }
             }
         },
-        '/api/users/{id}/status': {
+        '/api/users/admin/{id}/status': {
             patch: {
                 tags: ['User'],
-                summary: 'Cập nhật trạng thái ACTIVE/INACTIVE',
+                summary: 'Cập nhật trạng thái ACTIVE/INACTIVE (Admin)',
                 description: 'Chỉ LECTURER được phép cập nhật trạng thái người dùng.',
                 security: [{ BearerAuth: [] }],
                 parameters: [
@@ -294,6 +247,56 @@ const swaggerSpec = {
                                     data: {
                                         id: '65f2...',
                                         status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+        '/api/users/admin/{id}/role': {
+            patch: {
+                tags: ['User'],
+                summary: 'Cập nhật role người dùng (Admin)',
+                description: 'Chỉ LECTURER được phép cập nhật role (STUDENT/LECTURER).',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['role'],
+                                properties: {
+                                    role: { type: 'string', enum: ['STUDENT', 'LECTURER'], example: 'LECTURER' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Cập nhật role thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        role: 'LECTURER'
                                     }
                                 }
                             }
