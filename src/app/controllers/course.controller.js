@@ -7,26 +7,29 @@ import {
 } from '../services/course.service'
 
 // Hàm tự động check quyền LECTURER (Thay thế cho middleware bị lỗi)
-const checkLecturerRole = (err, req, res) => {
+// BẮT BUỘC PHẢI CÓ ĐỦ (req, res)
+const checkLecturerRole = (req, res) => {
     const role = req.user?.role?.toUpperCase()
-    
     if (role !== 'LECTURER') {
+        // Nếu hàm không nhận được res, dòng res.status này sẽ sập ngay!
         res.status(403).json({
             success: false,
             message: 'Bạn không có quyền thực hiện thao tác này'
         })
-        return false // Báo hiệu là không có quyền
+        return false
     }
-    return true // Có quyền đi tiếp
+    return true
 }
 
 export const createCourse = async (req, res) => {
     // Nếu hàm check trả về false -> Dừng ngay lập tức
+    // Đảm bảo bạn có truyền đủ (req, res) vào trong ngoặc tròn nhé!
+    // Rất nhiều người hay viết nhầm thành checkLecturerRole(req)
     if (!checkLecturerRole(req, res)) return
 
     const result = await createCourseService({
         ...req.body,
-        lecturerId: req.user.id
+        lecturerId: req.user._id || req.user.id
     })
 
     return res.status(201).json({
