@@ -56,6 +56,20 @@ export const updateUser = async (id, data) => {
     return user
 }
 
+export const updateUserRole = async (id,role) => {
+
+    if (!['STUDENT', 'LECTURER'].includes(role)) abort(400, 'Role không hợp lệ')
+    const user = await User.findById(id)
+    if (!user) abort(404, 'Người dùng không tồn tại')
+    if(user.role === 'LECTURER') abort(403, 'Không thể thay đổi trạng thái của LECTURER')
+    user.role = role
+    await user.save()
+    const result = user.toObject()
+    delete result.password
+    return result
+}
+
+
 export const updateUserStatus = async (id, status) => {
 
     if (!['ACTIVE', 'INACTIVE'].includes(status)) abort(400, 'Trạng thái không hợp lệ')
@@ -73,6 +87,7 @@ export default {
     listUsers,
     getUserById,
     // createUser,
+    updateUserRole,
     updateUser,
     updateUserStatus,
 }
