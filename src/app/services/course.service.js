@@ -40,7 +40,7 @@ export const createCourseService = async (data) => {
     if (existingCourse) {
         abort(409, 'Mã khóa học này đã tồn tại trong hệ thống')
     }
-
+    
     const course = await Course.create({
         courseCode: normalizedCode,
         courseName: courseName.trim(),

@@ -4,6 +4,7 @@ import attendanceRoute from './attendance.route'
 import assignmentRoute from './assignment.route'
 import submissionRoute from './submission.route'
 import testRoute from './test.route'
+import userRoute from './user.route'
 
 export default function routes(app) {
     app.use('/api/auth', authRoute)
@@ -12,6 +13,7 @@ export default function routes(app) {
     app.use('/api/assignments', assignmentRoute)
     app.use('/api/submissions', submissionRoute)
     app.use('/api/test', testRoute)
+    app.use('/api/users', userRoute)
 
 
     app.get('/', (req, res) => {
