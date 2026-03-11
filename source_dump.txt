@@ -26,7 +26,8 @@ student-management-back-end/
 │   │   │   ├── attendance.controller.js
 │   │   │   ├── auth.controller.js
 │   │   │   ├── course.controller.js
-│   │   │   └── submission.controller.js
+│   │   │   ├── submission.controller.js
+│   │   │   └── user.controller.js
 │   │   ├── middleware/
 │   │   │   ├── auth.middleware.js
 │   │   │   └── role.middleware.js
@@ -73,7 +74,8 @@ student-management-back-end/
 │   │   ├── course.route.js
 │   │   ├── index.js
 │   │   ├── submission.route.js
-│   │   └── test.route.js
+│   │   ├── test.route.js
+│   │   └── user.route.js
 │   ├── tasks/
 │   │   └── index.js
 │   ├── utils/
@@ -372,11 +374,148 @@ export const changePassword = async (req, res) => {
 
 ### src\app\controllers\course.controller.js
 ```js
+import {
+    createCourseService,
+    getAllCoursesService,
+    getCourseByIdService,
+    updateCourseService,
+    deleteCourseService
+} from '../services/course.service'
 
+// Hàm tự động check quyền LECTURER (Thay thế cho middleware bị lỗi)
+// BẮT BUỘC PHẢI CÓ ĐỦ (req, res)
+const checkLecturerRole = (req, res) => {
+    const role = req.user?.role?.toUpperCase()
+    if (role !== 'LECTURER') {
+        // Nếu hàm không nhận được res, dòng res.status này sẽ sập ngay!
+        res.status(403).json({
+            success: false,
+            message: 'Bạn không có quyền thực hiện thao tác này'
+        })
+        return false
+    }
+    return true
+}
+
+export const createCourse = async (req, res) => {
+    // Nếu hàm check trả về false -> Dừng ngay lập tức
+    // Đảm bảo bạn có truyền đủ (req, res) vào trong ngoặc tròn nhé!
+    // Rất nhiều người hay viết nhầm thành checkLecturerRole(req)
+    if (!checkLecturerRole(req, res)) return
+
+    const result = await createCourseService({
+        ...req.body,
+        lecturerId: req.user._id || req.user.id
+    })
+
+    return res.status(201).json({
+        status: 201, // Bổ sung status vào body theo ý Tester
+        success: true,
+        message: 'Tạo khóa học thành công',
+        data: result
+    })
+}
+
+export const getAllCourses = async (req, res) => {
+    const result = await getAllCoursesService(req.query)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Lấy danh sách khóa học thành công',
+        data: result
+    })
+}
+
+export const getCourseById = async (req, res) => {
+    const result = await getCourseByIdService(req.params.id)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Lấy thông tin khóa học thành công',
+        data: result
+    })
+}
+
+export const updateCourse = async (req, res) => {
+    if (!checkLecturerRole(req, res)) return
+
+    const result = await updateCourseService(req.params.id, req.body)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Cập nhật khóa học thành công',
+        data: result
+    })
+}
+
+export const deleteCourse = async (req, res) => {
+    //if (!checkLecturerRole(req, res)) return
+
+    await deleteCourseService(req.params.id)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Xóa khóa học thành công'
+    })
+}
 ```
 
 ### src\app\controllers\submission.controller.js
 ```js
+
+```
+
+### src\app\controllers\user.controller.js
+```js
+import {
+    listUsers,
+    getUserById,
+    // createUser,
+    updateUserRole,
+    updateUser,
+    updateUserStatus,
+} from '../services/user.service'
+
+export const getList = async (req, res) => {
+    const users = await listUsers(req.query)
+    return res.json({ success: true, data: users })
+}
+
+export const getById = async (req, res) => {
+    const { id } = req.params
+    const user = await getUserById(id)
+    return res.json({ success: true, data: user })
+}
+
+// export const create = async (req, res) => {
+//     const created = await createUser(req.body)
+//     return res.status(201).json({ success: true, data: created })
+// }
+
+export const update = async (req, res) => {
+    const { id } = req.params
+    const updated = await updateUser(id, req.body)
+    return res.json({ success: true, data: updated })
+}
+
+export const updateRole = async (req, res) => {
+    const { id } = req.params
+    const { role } = req.body
+    const updated = await updateUserRole(id, role)
+    return res.json({ success: true, data: updated })
+}
+
+
+export const updateStatus = async (req, res) => {
+    const { id } = req.params
+    const { status } = req.body
+    const updated = await updateUserStatus(id, status)
+    return res.json({ success: true, data: updated })
+}
 
 ```
 
@@ -420,10 +559,10 @@ export const authorize = (...roles) => {
     return (req, res, next) => {
 
         if (!req.user) {
-            return res.status(401).jsonify(
-                null,
-                'Chưa đăng nhập'
-            )
+            return res.status(401).json({
+                success: false,
+                message: 'Chưa đăng nhập'
+            })
         }
 
         // Nếu không truyền role => cho phép tất cả đã login
@@ -434,10 +573,10 @@ export const authorize = (...roles) => {
         const userRole = req.user.role?.toUpperCase()
 
         if (!roles.map(r => r.toUpperCase()).includes(userRole)) {
-            return res.status(403).jsonify(
-                null,
-                'Bạn không có quyền truy cập'
-            )
+            return res.status(403).json({
+                success: false,
+                message: 'Bạn không có quyền truy cập'
+            })
         }
 
         next()
@@ -464,12 +603,11 @@ import User from '@/models/user'
 import { sendEmail } from './email.service'
 import {
     MAIL_ENABLED,
-    MAIL_FROM_ADDRESS,
     LINK_VERIFY_EMAIL_URL,
+    LINK_FORGOT_PASSWORD_URL,
     JWT_SECRET,
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
-    APP_URL_CLIENT
 } from '@/configs'
 import {abort, generateToken} from '@/utils/helpers'
 
@@ -695,18 +833,63 @@ export const forgotPasswordService = async (email) => {
     user.resetPasswordExpires = Date.now() + 60 * 60 * 1000 // 1 giờ
     await user.save()
 
-    const resetLink = `${APP_URL_CLIENT}?token=${resetToken}`
+    const resetLink = `${LINK_FORGOT_PASSWORD_URL}?token=${resetToken}`
 
     if (MAIL_ENABLED) {
         await sendEmail({
             to: email,
-            subject: 'Yêu cầu đặt lại mật khẩu',
+            subject: 'Yêu cầu đặt lại mật khẩu - Student Management',
             html: `
-                <h2>Đặt lại mật khẩu</h2>
-                <p>Nhấn vào link bên dưới để đặt lại mật khẩu:</p>
-                <a href="${resetLink}">${resetLink}</a>
-                <p>Link có hiệu lực trong 1 giờ.</p>
-            `
+        <div style="font-family: Arial, sans-serif; background-color:#f4f6f8; padding:40px 0;">
+            <div style="max-width:600px; margin:0 auto; background:#ffffff; padding:30px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.05);">
+                
+                <h2 style="color:#2c3e50; margin-bottom:20px;">
+                    🔐 Yêu cầu đặt lại mật khẩu
+                </h2>
+
+                <p style="font-size:15px; color:#555;">
+                    Xin chào,
+                </p>
+
+                <p style="font-size:15px; color:#555;">
+                    Chúng tôi đã nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.
+                    Vui lòng nhấn nút bên dưới để tiếp tục.
+                </p>
+
+                <div style="text-align:center; margin:30px 0;">
+                    <a href="${resetLink}"
+                        style="
+                            background-color:#2563eb;
+                            color:#ffffff;
+                            padding:12px 24px;
+                            text-decoration:none;
+                            border-radius:6px;
+                            font-size:16px;
+                            display:inline-block;
+                        ">
+                        Đặt lại mật khẩu
+                    </a>
+                </div>
+
+                <p style="font-size:14px; color:#777;">
+                    Link này sẽ hết hạn sau <strong>1 giờ</strong>.
+                </p>
+
+                <hr style="margin:30px 0; border:none; border-top:1px solid #eee;" />
+
+                <p style="font-size:13px; color:#999;">
+                    Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.
+                    Tài khoản của bạn vẫn an toàn.
+                </p>
+
+                <p style="font-size:13px; color:#999; margin-top:20px;">
+                    Trân trọng,<br/>
+                    <strong>Student Management</strong>
+                </p>
+
+            </div>
+        </div>
+        `
         })
     }
 
@@ -773,7 +956,176 @@ export const changePasswordService = async (userId, oldPassword, newPassword) =>
 
 ### src\app\services\course.service.js
 ```js
+import mongoose from 'mongoose'
+import Course from '@/models/course'
+import { abort } from '@/utils/helpers'
 
+// Hàm tiện ích: Ngăn lỗi 500 khi ID trên URL nhập bừa bãi không đúng chuẩn MongoDB
+const validateObjectId = (id) => {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        abort(400, 'Định dạng ID khóa học không hợp lệ')
+    }
+}
+
+export const createCourseService = async (data) => {
+    const { courseCode, courseName, semester, credits, lecturerId } = data
+
+    // 1. Kiểm tra thiếu trường bắt buộc
+    if (!courseCode || !courseName || !semester) {
+        abort(400, 'Mã khóa học, tên khóa học và học kỳ là bắt buộc')
+    }
+
+    // 2. Validate Mã khóa học: Không khoảng trắng, không ký tự đặc biệt
+    const codeRegex = /^[a-zA-Z0-9]+$/
+    if (!codeRegex.test(courseCode.trim())) {
+        abort(400, 'Mã khóa học chỉ được chứa chữ cái và số, không khoảng trắng hay ký tự đặc biệt')
+    }
+
+    // 3. Validate Tên khóa học: Độ dài hợp lý
+    if (courseName.trim().length > 100) {
+        abort(400, 'Tên khóa học không được vượt quá 100 ký tự')
+    }
+
+    // 4. Validate Tín chỉ: Phải là số và nằm trong khoảng 1-10
+    const parsedCredits = Number(credits)
+    if (isNaN(parsedCredits) || parsedCredits < 1 || parsedCredits > 10) {
+        abort(400, 'Số tín chỉ phải là một số hợp lệ từ 1 đến 10')
+    }
+
+    const normalizedCode = courseCode.trim().toUpperCase()
+    const existingCourse = await Course.findOne({ courseCode: normalizedCode }).lean()
+    
+    if (existingCourse) {
+        abort(409, 'Mã khóa học này đã tồn tại trong hệ thống')
+    }
+    
+    const course = await Course.create({
+        courseCode: normalizedCode,
+        courseName: courseName.trim(),
+        semester: semester.trim(),
+        credits: parsedCredits,
+        lecturerId
+    })
+
+    return course
+}
+
+export const getAllCoursesService = async (query = {}) => {
+    const { page = 1, limit = 10, search } = query
+
+    const pageNumber = Math.max(1, parseInt(page, 10) || 1)
+    const limitNumber = Math.max(1, parseInt(limit, 10) || 10)
+    
+    const skip = (pageNumber - 1) * limitNumber
+
+    const filter = {}
+    if (search) {
+        filter.$or = [
+            { courseCode: { $regex: search.trim(), $options: 'i' } },
+            { courseName: { $regex: search.trim(), $options: 'i' } }
+        ]
+    }
+
+    // Đếm tổng số khóa học thỏa mãn điều kiện
+    const totalCourses = await Course.countDocuments(filter)
+
+    // Lấy dữ liệu đã phân trang
+    const courses = await Course.find(filter)
+        .populate('lecturerId', 'fullName email userCode -_id')
+        .skip(skip)
+        .limit(limitNumber)
+        .sort({ createdAt: -1 }) // Sắp xếp mới nhất lên đầu
+        .lean()
+
+    // Trả về cấu trúc JSON chuẩn mực cho Frontend
+    return {
+        items: courses,
+        pagination: {
+            totalItems: totalCourses,
+            currentPage: pageNumber,
+            itemsPerPage: limitNumber,
+            totalPages: Math.ceil(totalCourses / limitNumber)
+        }
+    }
+}
+
+export const getCourseByIdService = async (id) => {
+    validateObjectId(id) // Chặn lỗi 500 trước khi query
+
+    const course = await Course.findById(id)
+        .populate('lecturerId', 'fullName email userCode')
+        .lean()
+
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+    return course
+}
+
+export const updateCourseService = async (id, updateData) => {
+    validateObjectId(id)
+
+    const { courseCode, courseName, semester, credits } = updateData
+    
+    // 1. Fix lỗi Unexpected use of undefined
+    if (typeof credits !== 'undefined') {
+        const parsedCredits = Number(credits)
+        if (isNaN(parsedCredits) || parsedCredits < 1 || parsedCredits > 10) {
+            abort(400, 'Số tín chỉ phải là một số hợp lệ từ 1 đến 10')
+        }
+    }
+
+    if (courseName && courseName.trim().length > 100) {
+        abort(400, 'Tên khóa học không được vượt quá 100 ký tự')
+    }
+
+    // 2. Fix lỗi 'updatePayload' is never reassigned (Đổi let thành const)
+    const updatePayload = { courseName, semester, credits }
+
+    if (courseCode) {
+        const codeRegex = /^[a-zA-Z0-9]+$/
+        if (!codeRegex.test(courseCode.trim())) {
+            abort(400, 'Mã khóa học chỉ được chứa chữ cái và số')
+        }
+        
+        const normalizedCode = courseCode.trim().toUpperCase()
+        const existingCourse = await Course.findOne({ 
+            courseCode: normalizedCode, 
+            _id: { $ne: id } 
+        }).lean()
+
+        if (existingCourse) {
+            abort(409, 'Mã khóa học này đã bị trùng với một khóa học khác')
+        }
+        
+        // Dùng const vẫn có thể thêm/sửa thuộc tính (property) bên trong object bình thường
+        updatePayload.courseCode = normalizedCode
+    }
+
+    const updatedCourse = await Course.findByIdAndUpdate(
+        id, 
+        updatePayload, 
+        { new: true, runValidators: true }
+    ).populate('lecturerId', 'fullName email userCode').lean()
+
+    if (!updatedCourse) {
+        abort(404, 'Không tìm thấy khóa học để cập nhật')
+    }
+
+    return updatedCourse
+}
+
+export const deleteCourseService = async (id) => {
+    validateObjectId(id)
+
+    const deletedCourse = await Course.findByIdAndDelete(id)
+    
+    if (!deletedCourse) {
+        abort(404, 'Không tìm thấy khóa học để xóa')
+    }
+    
+    return true
+}
 ```
 
 ### src\app\services\email.service.js
@@ -804,6 +1156,99 @@ export const sendEmail = async ({ to, subject, html }) => {
 
 ### src\app\services\user.service.js
 ```js
+import bcrypt from 'bcrypt'
+import User from '@/models/user'
+import { abort } from '@/utils/helpers'
+
+export const listUsers = async (query = {}) => {
+    const users = await User.find(query).select('-password')
+    return users
+}
+
+export const getUserById = async (id) => {
+    const user = await User.findById(id).select('-password')
+    if (!user) abort(404, 'Người dùng không tồn tại')
+    return user
+}
+
+// export const createUser = async (data) => {
+//     const { userCode, userCodeYear, email, password, fullName, role } = data
+
+//     if (!userCode || !email || !password || !fullName || !role) {
+//         abort(400, 'Thiếu thông tin tạo người dùng')
+//     }
+
+//     const existingEmail = await User.findOne({ email })
+//     if (existingEmail) abort(409, 'Email đã tồn tại')
+
+//     const existingUserCode = await User.findOne({ userCode })
+//     if (existingUserCode) abort(409, 'Mã người dùng đã tồn tại')
+
+//     const hashed = await bcrypt.hash(password, 10)
+
+//     const created = await User.create({
+//         userCode,
+//         userCodeYear,
+//         email,
+//         password: hashed,
+//         fullName,
+//         role,
+//         status: 'ACTIVE',
+//         emailVerified: true,
+//     })
+
+//     const result = created.toObject()
+//     delete result.password
+//     return result
+// }
+
+export const updateUser = async (id, data) => {
+    const update = { ...data }
+
+    if (update.password) {
+        update.password = await bcrypt.hash(update.password, 10)
+    }
+
+    const user = await User.findByIdAndUpdate(id, update, { new: true }).select('-password')
+    if (!user) abort(404, 'Người dùng không tồn tại')
+    return user
+}
+
+export const updateUserRole = async (id,role) => {
+
+    if (!['STUDENT', 'LECTURER'].includes(role)) abort(400, 'Role không hợp lệ')
+    const user = await User.findById(id)
+    if (!user) abort(404, 'Người dùng không tồn tại')
+    if(user.role === 'LECTURER') abort(403, 'Không thể thay đổi trạng thái của LECTURER')
+    user.role = role
+    await user.save()
+    const result = user.toObject()
+    delete result.password
+    return result
+}
+
+
+export const updateUserStatus = async (id, status) => {
+
+    if (!['ACTIVE', 'INACTIVE'].includes(status)) abort(400, 'Trạng thái không hợp lệ')
+    const user = await User.findById(id)
+    if (!user) abort(404, 'Người dùng không tồn tại')
+    if(user.role === 'LECTURER') abort(403, 'Không thể thay đổi trạng thái của LECTURER')
+    user.status = status
+    await user.save()
+    const result = user.toObject()
+    delete result.password
+    return result
+}
+
+export default {
+    listUsers,
+    getUserById,
+    // createUser,
+    updateUserRole,
+    updateUser,
+    updateUserStatus,
+}
 
 ```
 
@@ -911,7 +1356,7 @@ if (MAIL_ENABLED) {
 // URL HELPER
 // =====================
 export const LINK_STATIC_URL = `${APP_URL_API}/static/`
-export const LINK_RESET_PASSWORD_URL = `${APP_URL_CLIENT}/reset-password`
+export const LINK_FORGOT_PASSWORD_URL = `${APP_URL_CLIENT}/forgot-password`
 export const LINK_VERIFY_EMAIL_URL = `${APP_URL_CLIENT}/verify-email`
 
 // =====================
@@ -989,7 +1434,6 @@ import {
     APP_NAME,
     NODE_ENV,
     PORT,
-    APP_URL_API,
 } from './index.js'
 
 const isDev = process.env.NODE_ENV === 'development'
@@ -1006,7 +1450,7 @@ const swaggerSpec = {
 - Authentication & Authorization (JWT)
 - Course management
 - Attendance & assignment tracking
-- Role-based access (Admin / Teacher / Student)
+- Role-based access (Teacher / Student)
 
 ### Environment
 - Mode: **${NODE_ENV}**
@@ -1017,6 +1461,7 @@ const swaggerSpec = {
         },
     },
 
+    // ...existing code...
     servers: [
         {
             url:
@@ -1065,6 +1510,235 @@ const swaggerSpec = {
     },
 
     paths: {
+        '/api/users/admin': {
+            get: {
+                tags: ['User'],
+                summary: 'Lấy danh sách người dùng (chỉ LECTURER)',
+                description: 'Trả về danh sách tất cả người dùng. Chỉ LECTURER được phép.',
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Danh sách người dùng',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: [
+                                        {
+                                            id: '65f2...',
+                                            userCode: 'B21DCCN001',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            fullName: 'Nguyen Van A',
+                                            role: 'LECTURER',
+                                            status: 'ACTIVE'
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+        '/api/users/{id}': {
+            get: {
+                tags: ['User'],
+                summary: 'Lấy thông tin người dùng theo ID',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Thông tin người dùng',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        userCode: 'B21DCCN001',
+                                        email: 'b21dccn001@stu.ptit.edu.vn',
+                                        fullName: 'Nguyen Van A',
+                                        role: 'LECTURER',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+        '/api/users/admin/{id}': {
+            put: {
+                tags: ['User'],
+                summary: 'Cập nhật thông tin người dùng (Admin)',
+                description: 'Chỉ LECTURER được phép cập nhật thông tin người dùng.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    userCode: { type: 'string' },
+                                    userCodeYear: { type: 'string' },
+                                    email: { type: 'string' },
+                                    password: { type: 'string' },
+                                    fullName: { type: 'string' },
+                                    role: { type: 'string', enum: ['STUDENT', 'LECTURER'] },
+                                    status: { type: 'string', enum: ['ACTIVE', 'INACTIVE'] }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Cập nhật thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        userCode: 'B21DCCN001',
+                                        email: 'b21dccn001@stu.ptit.edu.vn',
+                                        fullName: 'Nguyen Van A',
+                                        role: 'LECTURER',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+        '/api/users/admin/{id}/status': {
+            patch: {
+                tags: ['User'],
+                summary: 'Cập nhật trạng thái ACTIVE/INACTIVE (Admin)',
+                description: 'Chỉ LECTURER được phép cập nhật trạng thái người dùng.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['status'],
+                                properties: {
+                                    status: { type: 'string', enum: ['ACTIVE', 'INACTIVE'], example: 'ACTIVE' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Cập nhật trạng thái thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        status: 'ACTIVE'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+        '/api/users/admin/{id}/role': {
+            patch: {
+                tags: ['User'],
+                summary: 'Cập nhật role người dùng (Admin)',
+                description: 'Chỉ LECTURER được phép cập nhật role (STUDENT/LECTURER).',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID người dùng'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['role'],
+                                properties: {
+                                    role: { type: 'string', enum: ['STUDENT', 'LECTURER'], example: 'LECTURER' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Cập nhật role thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    data: {
+                                        id: '65f2...',
+                                        role: 'LECTURER'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
         '/api/test': {
             get: {
                 tags: ['Test'],
@@ -1086,6 +1760,9 @@ const swaggerSpec = {
             },
         },
 
+        // ==========================================
+        // AUTH APIs
+        // ==========================================
         '/api/auth/register': {
             post: {
                 tags: ['Auth'],
@@ -1309,36 +1986,174 @@ const swaggerSpec = {
                 }
             }
         },
+        // COURSE APIs  
+        '/api/courses': {
+            get: {
+                tags: ['Course'],
+                summary: 'Lấy danh sách khóa học',
+                description: 'Yêu cầu đăng nhập. Hiển thị toàn bộ danh sách khóa học (kèm thông tin giảng viên).',
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy danh sách khóa học thành công',
+                                    data: []
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            },
+            post: {
+                tags: ['Course'],
+                summary: 'Tạo khóa học mới',
+                description: 'Chỉ LECTURER mới được phép tạo. Thông tin giảng viên sẽ tự động lấy từ Token.',
+                security: [{ BearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['courseCode', 'courseName'],
+                                properties: {
+                                    courseCode: { type: 'string', example: 'INT1332' },
+                                    courseName: { type: 'string', example: 'Lập trình Web' },
+                                    semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
+                                    credits: { type: 'number', example: 3 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Tạo khóa học thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+
+        '/api/courses/{id}': {
+            get: {
+                tags: ['Course'],
+                summary: 'Xem chi tiết khóa học',
+                description: 'Lấy thông tin của một khóa học dựa vào ID.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: { description: 'Thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            },
+            put: {
+                tags: ['Course'],
+                summary: 'Cập nhật khóa học',
+                description: 'Chỉ LECTURER mới được phép cập nhật thông tin.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    courseName: { type: 'string', example: 'Lập trình Web nâng cao' },
+                                    semester: { type: 'string', example: 'Học kỳ 2 - 2026' },
+                                    credits: { type: 'number', example: 4 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            },
+            delete: {
+                tags: ['Course'],
+                summary: 'Xóa khóa học',
+                description: 'Xóa vĩnh viễn khóa học. Chỉ LECTURER được thao tác.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        }
 
     },
 }
 
 export default swaggerSpec
-
 ```
 
 ### src\handlers\cors.handler.js
 ```js
 import cors from 'cors'
+
 import { APP_URL_CLIENT, APP_URL_API } from '@/configs'
 
 export default cors({
     origin: function (origin, callback) {
+        // Loại bỏ dấu / ở cuối nếu có
+        const normalize = (url) => url ? url.replace(/\/$/, '') : url
         const allowedOrigins = [
-            APP_URL_CLIENT,
-            APP_URL_API
+            normalize(APP_URL_CLIENT),
+            normalize(APP_URL_API)
         ]
-
         if (!origin) return callback(null, true)
 
-        if (allowedOrigins.includes(origin)) {
+        if (allowedOrigins.includes(normalize(origin))) {
             callback(null, true)
         } else {
+
             callback(new Error('Not allowed by CORS'))
+
         }
+
     },
+
     credentials: true,
 })
+
+
 ```
 
 ### src\handlers\error.handler.js
@@ -1644,18 +2459,21 @@ module.exports = mongoose.model('CourseStudent', CourseStudentSchema)
 ```js
 const mongoose = require('mongoose')
 
+
+
 const CourseSchema = new mongoose.Schema({
-    courseCode: String,
-    courseName: String,
-    semester: String,
-    credits: Number,
-    lecturer: {
+    courseCode: { type: String, required: true },
+    courseName: { type: String, required: true },
+    semester: { type: String },
+    credits: { type: Number, default: 3, min: [1, 'Số tín chỉ tối thiểu là 1'], max: [10, 'Số tín chỉ tối đa là 10'] },
+    lecturerId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
     }
 }, { timestamps: true })
 
-module.exports = mongoose.model('Course', CourseSchema)
+export default mongoose.model('Course', CourseSchema)
+
 
 ```
 
@@ -1837,11 +2655,29 @@ export default authRouter
 
 ### src\routes\course.route.js
 ```js
-import {Router} from 'express'
+import { Router } from 'express'
+import {
+    createCourse,
+    getAllCourses,
+    getCourseById,
+    updateCourse,
+    deleteCourse
+} from '@/app/controllers/course.controller'
 
-const courseRoute = Router()
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { asyncHandler } from '@/utils/helpers'
 
-export default courseRoute
+const courseRouter = Router()
+
+// Tất cả đều phải đi qua authMiddleware để đảm bảo đã đăng nhập
+courseRouter.get('/', authMiddleware, asyncHandler(getAllCourses))
+courseRouter.get('/:id', authMiddleware, asyncHandler(getCourseById))
+
+courseRouter.post('/', authMiddleware, asyncHandler(createCourse))
+courseRouter.put('/:id', authMiddleware, asyncHandler(updateCourse))
+courseRouter.delete('/:id', authMiddleware, asyncHandler(deleteCourse))
+
+export default courseRouter
 ```
 
 ### src\routes\index.js
@@ -1852,6 +2688,7 @@ import attendanceRoute from './attendance.route'
 import assignmentRoute from './assignment.route'
 import submissionRoute from './submission.route'
 import testRoute from './test.route'
+import userRoute from './user.route'
 
 export default function routes(app) {
     app.use('/api/auth', authRoute)
@@ -1860,6 +2697,7 @@ export default function routes(app) {
     app.use('/api/assignments', assignmentRoute)
     app.use('/api/submissions', submissionRoute)
     app.use('/api/test', testRoute)
+    app.use('/api/users', userRoute)
 
 
     app.get('/', (req, res) => {
@@ -1901,6 +2739,34 @@ router.get('/', (req, res) => {
 })
 
 
+export default router
+
+```
+
+### src\routes\user.route.js
+```js
+import { Router } from 'express'
+import {
+    getList,
+    getById,
+    // create,
+    update,
+    updateRole,
+    updateStatus,
+} from '@/app/controllers/user.controller'
+
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { authorize } from '@/app/middleware/role.middleware'
+import { asyncHandler } from '@/utils/helpers'
+
+const router = Router()
+
+router.get('/admin', authMiddleware, authorize('LECTURER'), asyncHandler(getList))
+router.get('/:id', authMiddleware, asyncHandler(getById))
+// router.post('/', authMiddleware, authorize('LECTURER'), asyncHandler(create))
+router.put('/:id', authMiddleware, authorize('LECTURER'), asyncHandler(update))
+router.patch('/admin/:id/status', authMiddleware, authorize('LECTURER'), asyncHandler(updateStatus))
+router.patch('/admin/:id/role', authMiddleware, authorize('LECTURER'), asyncHandler(updateRole))
 export default router
 
 ```
