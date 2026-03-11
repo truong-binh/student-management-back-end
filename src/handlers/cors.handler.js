@@ -8,7 +8,8 @@ export default cors({
         const normalize = (url) => url ? url.replace(/\/$/, '') : url
         const allowedOrigins = [
             normalize(APP_URL_CLIENT),
-            normalize(APP_URL_API)
+            normalize(APP_URL_API),
+            'http://localhost:3000'
         ]
         if (!origin) return callback(null, true)
 
