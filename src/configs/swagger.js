@@ -592,7 +592,8 @@ const swaggerSpec = {
                                     courseCode: { type: 'string', example: 'INT1332' },
                                     courseName: { type: 'string', example: 'Lập trình Web' },
                                     semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
-                                    credits: { type: 'number', example: 3 }
+                                    credits: { type: 'number', example: 3 },
+                                    description: { type: 'string', example: 'Môn học này cung cấp kiến thức nền tảng về HTML, CSS, JavaScript và cách xây dựng ứng dụng web cơ bản'}
                                 }
                             }
                         }
@@ -649,7 +650,9 @@ const swaggerSpec = {
                                 properties: {
                                     courseName: { type: 'string', example: 'Lập trình Web nâng cao' },
                                     semester: { type: 'string', example: 'Học kỳ 2 - 2026' },
-                                    credits: { type: 'number', example: 4 }
+                                    credits: { type: 'number', example: 4 },
+                                    description: { type: 'string', example: 'Nhập mô tả về môn học này'}
+                                
                                 }
                             }
                         }

@@ -10,7 +10,7 @@ const validateObjectId = (id) => {
 }
 
 export const createCourseService = async (data) => {
-    const { courseCode, courseName, semester, credits, lecturerId } = data
+    const { courseCode, courseName, semester, credits, description, lecturerId } = data
 
     // 1. Kiểm tra thiếu trường bắt buộc
     if (!courseCode || !courseName || !semester) {
@@ -46,6 +46,7 @@ export const createCourseService = async (data) => {
         courseName: courseName.trim(),
         semester: semester.trim(),
         credits: parsedCredits,
+        description: description?.trim(),
         lecturerId
     })
 
@@ -107,7 +108,7 @@ export const getCourseByIdService = async (id) => {
 export const updateCourseService = async (id, updateData) => {
     validateObjectId(id)
 
-    const { courseCode, courseName, semester, credits } = updateData
+    const { courseCode, courseName, semester, credits, description } = updateData
     
     // 1. Fix lỗi Unexpected use of undefined
     if (typeof credits !== 'undefined') {
@@ -122,7 +123,7 @@ export const updateCourseService = async (id, updateData) => {
     }
 
     // 2. Fix lỗi 'updatePayload' is never reassigned (Đổi let thành const)
-    const updatePayload = { courseName, semester, credits }
+    const updatePayload = { courseName, semester, credits, description }
 
     if (courseCode) {
         const codeRegex = /^[a-zA-Z0-9]+$/
