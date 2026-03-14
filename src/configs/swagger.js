@@ -48,7 +48,8 @@ const swaggerSpec = {
         { name: 'User', description: 'User management' },
         { name: 'Course', description: 'Course management' },
         { name: 'Attendance', description: 'Attendance APIs' },
-        { name: 'Assignment', description: 'Assignment & submission' },
+        { name: 'Assignment', description: 'Assignment APIs' },
+        { name: 'Submission', description: 'Submission APIs' },
         { name: 'Test', description: 'Testing APIs' },
     ],
 
@@ -694,7 +695,7 @@ const swaggerSpec = {
         // ==========================================
         '/api/assignments/{id}/submissions': {
             post: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Nộp bài tập',
                 description: `
 Nộp bài cho một assignment cụ thể.
@@ -768,7 +769,7 @@ Nộp bài cho một assignment cụ thể.
                 },
             },
             get: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Danh sách bài nộp của một assignment (Giảng viên)',
                 description: 'Lấy danh sách tất cả bài nộp của sinh viên cho một assignment. Chỉ giảng viên (LECTURER) được phép.',
                 security: [{ BearerAuth: [] }],
@@ -817,7 +818,7 @@ Nộp bài cho một assignment cụ thể.
 
         '/api/submissions/{id}': {
             get: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Xem chi tiết bài nộp (Giảng viên)',
                 description: 'Lấy chi tiết một bài nộp, bao gồm thông tin sinh viên và assignment. Chỉ giảng viên (LECTURER) được phép.',
                 security: [{ BearerAuth: [] }],
@@ -872,7 +873,7 @@ Nộp bài cho một assignment cụ thể.
 
         '/api/submissions/{id}/grade/ai': {
             post: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên)',
                 description: `
 Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện tại chỉ hỗ trợ file .txt).
@@ -924,7 +925,7 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
 
         '/api/my/submissions': {
             get: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Xem tất cả bài nộp của mình (Sinh viên)',
                 description: 'Lấy danh sách tất cả bài nộp của chính sinh viên hiện tại.',
                 security: [{ BearerAuth: [] }],
