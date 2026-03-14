@@ -1,0 +1,107 @@
+import submissionService from '../services/submission.service.js'
+
+class SubmissionController {
+
+    async createSubmission(req, res, next) {
+        try {
+            const assignmentId = req.params.id
+            const studentId = req.user.id
+            const file = req.file
+
+            if (!file) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Vui lòng upload file',
+                })
+            }
+
+            const result = await submissionService.createSubmission({
+                assignmentId,
+                studentId,
+                file,
+            })
+
+            res.status(201).json({
+                success: true,
+                message: 'Nộp bài thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getSubmissionsByAssignment(req, res, next) {
+        try {
+            const assignmentId = req.params.id
+
+            const result = await submissionService.getSubmissionsByAssignment({
+                assignmentId,
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy danh sách bài nộp thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getSubmissionDetail(req, res, next) {
+        try {
+            const {id} = req.params
+
+            const result = await submissionService.getSubmissionDetail({
+                submissionId: id,
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy chi tiết bài nộp thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getMySubmissions(req, res, next) {
+        try {
+            const studentId = req.user.id
+
+            const result = await submissionService.getMySubmissions({
+                studentId,
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy danh sách bài nộp của bạn thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async gradeSubmissionAI(req, res, next) {
+        try {
+            const {id} = req.params
+
+            const result = await submissionService.gradeSubmissionAI({
+                submissionId: id,
+            })
+
+            res.json({
+                success: true,
+                message: 'Chấm điểm tự động bằng AI thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+}
+
+export default new SubmissionController()

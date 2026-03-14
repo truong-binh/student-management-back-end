@@ -182,6 +182,10 @@ export const loginService = async ({email, password}) => {
         throw new Error('Tài khoản chưa xác thực email')
     }
 
+    if (user.status !== 'ACTIVE') {
+        throw new Error('Tài khoản đã bị vô hiệu hóa')
+    }
+
     const isMatch = await bcrypt.compare(password, user.password)
 
     if (!isMatch) {
