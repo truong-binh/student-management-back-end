@@ -10,7 +10,11 @@ import {
 import { authMiddleware } from '@/app/middleware/auth.middleware'
 import { asyncHandler } from '@/utils/helpers'
 
+import assignmentRouter from './assignment.route'
+
 const courseRouter = Router()
+
+courseRouter.use('/:courseId/assignments', assignmentRouter)
 
 // Tất cả đều phải đi qua authMiddleware để đảm bảo đã đăng nhập
 courseRouter.get('/', authMiddleware, asyncHandler(getAllCourses))

@@ -1,19 +1,37 @@
-const mongoose = require('mongoose')
+import mongoose from 'mongoose'
 
 const AssignmentSchema = new mongoose.Schema({
-    course: {
+    courseId: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Course'
+        ref: 'Course',
+        required: [true, 'ID Khóa học là bắt buộc']
     },
-    week: Number,
-    title: String,
-    description: String,
-    type: {
+    title: { 
+        type: String, 
+        required: [true, 'Tiêu đề bài tập là bắt buộc'],
+        trim: true 
+    },
+    description: { 
+        type: String, 
+        trim: true 
+    },
+    fileUrl: {
         type: String,
-        enum: ['HOMEWORK', 'QUIZ', 'PRACTICE']
+        trim: true // Link file bài tập từ hệ thống upload trả về
     },
-    dueDate: Date,
-    maxScore: Number
-}, { timestamps: true })
+    dueDate: { 
+        type: Date, 
+        required: [true, 'Hạn nộp bài là bắt buộc']
+    },
+    maxScore: { 
+        type: Number, 
+        default: 10,
+        min: [0, 'Điểm không được âm'],
+        max: [100, 'Điểm tối đa là 100']
+    }
+}, { 
+    timestamps: true,
+    versionKey: false 
+})
 
-module.exports = mongoose.model('Assignment', AssignmentSchema)
+export default mongoose.model('Assignment', AssignmentSchema)
