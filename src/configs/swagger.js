@@ -30,7 +30,6 @@ const swaggerSpec = {
         },
     },
 
-    // ...existing code...
     servers: [
         {
             url:
@@ -595,7 +594,8 @@ const swaggerSpec = {
                                     courseCode: { type: 'string', example: 'INT1332' },
                                     courseName: { type: 'string', example: 'Lập trình Web' },
                                     semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
-                                    credits: { type: 'number', example: 3 }
+                                    credits: { type: 'number', example: 3 },
+                                    description: { type: 'string', example: 'Môn học này cung cấp kiến thức nền tảng về HTML, CSS, JavaScript và cách xây dựng ứng dụng web cơ bản'}
                                 }
                             }
                         }
@@ -652,7 +652,9 @@ const swaggerSpec = {
                                 properties: {
                                     courseName: { type: 'string', example: 'Lập trình Web nâng cao' },
                                     semester: { type: 'string', example: 'Học kỳ 2 - 2026' },
-                                    credits: { type: 'number', example: 4 }
+                                    credits: { type: 'number', example: 4 },
+                                    description: { type: 'string', example: 'Nhập mô tả về môn học này'}
+                                
                                 }
                             }
                         }
@@ -957,6 +959,146 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
             },
         },
 
+        // ==========================================
+        // ASSIGNMENT APIs
+        // ==========================================
+        '/api/courses/{courseId}/assignments': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Lấy danh sách bài tập của một khóa học',
+                description: 'Cả Giảng viên và Sinh viên đều xem được. Trạng thái (Đang mở/Quá hạn) được tính toán tự động dựa trên thời gian thực.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Lấy danh sách thành công' },
+                    401: { description: 'Chưa đăng nhập' }
+                }
+            },
+            post: {
+                tags: ['Assignment'],
+                summary: 'Tạo bài tập mới cho khóa học',
+                description: 'Chỉ Giảng viên TẠO RA khóa học này mới có quyền thêm bài tập.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['title', 'dueDate'],
+                                properties: {
+                                    title: { type: 'string', example: 'Bài tập thực hành số 1' },
+                                    description: { type: 'string', example: 'Sinh viên làm bài và nộp lại link Github' },
+                                    fileUrl: { type: 'string', example: 'https://link-de-bai.pdf' },
+                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-20T23:59:00Z' },
+                                    maxScore: { type: 'number', example: 10 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Tạo bài tập thành công' },
+                    400: { description: 'Dữ liệu không hợp lệ hoặc Hạn nộp là ngày trong quá khứ' },
+                    403: { description: 'Không có quyền tạo (Không phải chủ khóa học)' }
+                }
+            }
+        },
+
+        '/api/assignments/{id}': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Xem chi tiết một bài tập',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của bài tập',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Thành công' },
+                    404: { description: 'Không tìm thấy bài tập' }
+                }
+            },
+            put: {
+                tags: ['Assignment'],
+                summary: 'Cập nhật thông tin bài tập',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép cập nhật.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của bài tập',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    title: { type: 'string', example: 'Bài tập thực hành số 1 (Đã sửa)' },
+                                    description: { type: 'string', example: 'Cập nhật lại yêu cầu bài tập' },
+                                    fileUrl: { type: 'string', example: 'https://link-de-bai-v2.pdf' },
+                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-25T23:59:00Z' },
+                                    maxScore: { type: 'number', example: 10 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    403: { description: 'Không có quyền sửa' },
+                    404: { description: 'Không tìm thấy bài tập' }
+                }
+            },
+            delete: {
+                tags: ['Assignment'],
+                summary: 'Xóa bài tập',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép xóa.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của bài tập',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Không có quyền xóa' },
+                    404: { description: 'Không tìm thấy bài tập' }
+                }
+            }
+        }
     },
 }
 

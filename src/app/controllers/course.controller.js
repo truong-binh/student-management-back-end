@@ -5,7 +5,7 @@ import {
     updateCourseService,
     deleteCourseService
 } from '../services/course.service'
-
+//
 // Hàm tự động check quyền LECTURER (Thay thế cho middleware bị lỗi)
 // BẮT BUỘC PHẢI CÓ ĐỦ (req, res)
 const checkLecturerRole = (req, res) => {
