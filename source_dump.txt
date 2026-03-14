@@ -30,7 +30,8 @@ student-management-back-end/
 │   │   │   └── user.controller.js
 │   │   ├── middleware/
 │   │   │   ├── auth.middleware.js
-│   │   │   └── role.middleware.js
+│   │   │   ├── role.middleware.js
+│   │   │   └── upload.middleware.js
 │   │   ├── requests/
 │   │   └── services/
 │   │       ├── assignment.service.js
@@ -42,6 +43,7 @@ student-management-back-end/
 │   │       ├── submission.service.js
 │   │       └── user.service.js
 │   ├── configs/
+│   │   ├── cloudinary.js
 │   │   ├── constants.js
 │   │   ├── index.js
 │   │   ├── joi.config.js
@@ -466,7 +468,113 @@ export const deleteCourse = async (req, res) => {
 
 ### src\app\controllers\submission.controller.js
 ```js
+import submissionService from '../services/submission.service.js'
 
+class SubmissionController {
+
+    async createSubmission(req, res, next) {
+        try {
+            const assignmentId = req.params.id
+            const studentId = req.user.id
+            const file = req.file
+
+            if (!file) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Vui lòng upload file',
+                })
+            }
+
+            const result = await submissionService.createSubmission({
+                assignmentId,
+                studentId,
+                file,
+            })
+
+            res.status(201).json({
+                success: true,
+                message: 'Nộp bài thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getSubmissionsByAssignment(req, res, next) {
+        try {
+            const assignmentId = req.params.id
+
+            const result = await submissionService.getSubmissionsByAssignment({
+                assignmentId,
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy danh sách bài nộp thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getSubmissionDetail(req, res, next) {
+        try {
+            const {id} = req.params
+
+            const result = await submissionService.getSubmissionDetail({
+                submissionId: id,
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy chi tiết bài nộp thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getMySubmissions(req, res, next) {
+        try {
+            const studentId = req.user.id
+
+            const result = await submissionService.getMySubmissions({
+                studentId,
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy danh sách bài nộp của bạn thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async gradeSubmissionAI(req, res, next) {
+        try {
+            const {id} = req.params
+
+            const result = await submissionService.gradeSubmissionAI({
+                submissionId: id,
+            })
+
+            res.json({
+                success: true,
+                message: 'Chấm điểm tự động bằng AI thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+}
+
+export default new SubmissionController()
 ```
 
 ### src\app\controllers\user.controller.js
@@ -583,6 +691,35 @@ export const authorize = (...roles) => {
     }
 }
 
+```
+
+### src\app\middleware\upload.middleware.js
+```js
+import multer from 'multer'
+import { CloudinaryStorage } from 'multer-storage-cloudinary'
+import cloudinary from '../../configs/cloudinary'
+
+const storage = new CloudinaryStorage({
+    cloudinary,
+    params: {
+        folder: 'submissions',
+        resource_type: 'raw', // lưu file nhị phân (pdf, doc, code, zip, ...)
+        allowed_formats: [
+            'pdf',
+            'doc', 'docx',
+            'zip', 'rar',
+            'txt',
+            'js', 'ts', 'tsx',
+            'java', 'c', 'cpp', 'py'
+        ],
+    },
+})
+
+const upload = multer({ storage, limits: {
+    fileSize: 5 * 1024 * 1024
+} })
+
+export default upload
 ```
 
 ### src\app\services\assignment.service.js
@@ -1151,6 +1288,189 @@ export const sendEmail = async ({ to, subject, html }) => {
 
 ### src\app\services\submission.service.js
 ```js
+import Submission from '../../models/submission'
+import Assignment from '../../models/assignment'
+import CourseStudent from '../../models/course-student'
+import {abort} from '@/utils/helpers'
+import {OPENAI_API_KEY, OPENAI_MODEL} from '@/configs'
+
+class SubmissionService {
+    async createSubmission({assignmentId, studentId, file}) {
+        const assignment = await Assignment.findById(assignmentId)
+        if (!assignment) {
+            abort(404, 'Bài tập không tồn tại')
+        }
+
+        // Kiểm tra sinh viên có thuộc khóa học của bài tập không
+        const isInCourse = await CourseStudent.exists({
+            course: assignment.course,
+            student: studentId,
+        })
+
+        if (!isInCourse) {
+            abort(403, 'Bạn không thuộc lớp học của bài tập này')
+        }
+
+        if (!file || !file.path) {
+            abort(400, 'File không hợp lệ')
+        }
+
+        try {
+            const submission = await Submission.create({
+                assignment: assignmentId,
+                student: studentId,
+                fileUrl: file.path,
+                status: 'SUBMITTED',
+            })
+
+            return submission
+        } catch (error) {
+            // Duplicate key: sinh viên đã nộp bài cho assignment này
+            if (error.code === 11000) {
+                abort(409, 'Bạn đã nộp bài cho bài tập này rồi')
+            }
+            throw error
+        }
+    }
+
+    async getSubmissionsByAssignment({assignmentId}) {
+        const submissions = await Submission.find({assignment: assignmentId})
+            .populate('student', 'fullName email userCode')
+            .sort({createdAt: -1})
+
+        return submissions
+    }
+
+    async getSubmissionDetail({submissionId}) {
+        const submission = await Submission.findById(submissionId)
+            .populate('student', 'fullName email userCode')
+            .populate('assignment', 'title description dueDate')
+
+        if (!submission) {
+            abort(404, 'Bài nộp không tồn tại')
+        }
+
+        return submission
+    }
+
+    async getMySubmissions({studentId}) {
+        const submissions = await Submission.find({student: studentId})
+            .populate('assignment', 'title description dueDate course')
+            .sort({createdAt: -1})
+
+        return submissions
+    }
+
+    async gradeSubmissionAI({submissionId}) {
+        const submission = await Submission.findById(submissionId)
+            .populate('assignment', 'title description maxScore')
+            .populate('student', 'fullName email userCode')
+
+        if (!submission) {
+            abort(404, 'Bài nộp không tồn tại')
+        }
+
+        const apiKey = OPENAI_API_KEY || process.env.OPENAI_API_KEY
+        if (!apiKey) {
+            abort(500, 'Thiếu cấu hình OPENAI_API_KEY')
+        }
+
+        const fileUrl = submission.fileUrl
+        const lower = (fileUrl || '').toLowerCase()
+
+        const textExtensions = ['.txt', '.js', '.ts', '.tsx', '.py', '.java', '.c', '.cpp', '.json', '.md']
+
+        const matchedExt = textExtensions.find((ext) => lower.endsWith(ext))
+
+        if (!matchedExt) {
+            abort(
+                400,
+                'Hiện tại chỉ hỗ trợ chấm tự động cho các file text/code (.txt, .js, .ts, .tsx, .py, .java, .c, .cpp, .json, .md)',
+            )
+        }
+
+        const fileRes = await fetch(fileUrl)
+        if (!fileRes.ok) {
+            abort(500, 'Không tải được file bài nộp để chấm điểm')
+        }
+        const studentText = await fileRes.text()
+
+        const assignment = submission.assignment || {}
+        const maxScore = typeof assignment.maxScore === 'number' ? assignment.maxScore : 10
+
+        const prompt =
+            'Bạn là giảng viên chấm bài lập trình.\n\n' +
+            'Thông tin bài tập:\n' +
+            `- Tiêu đề: ${assignment.title || ''}\n` +
+            `- Mô tả: ${assignment.description || ''}\n` +
+            `- Thang điểm tối đa: ${maxScore}\n\n` +
+            'Nội dung bài nộp của sinh viên (dạng text):\n' +
+            '----------------------\n' +
+            `${studentText.slice(0, 6000)}\n` +
+            '----------------------\n\n' +
+            'Yêu cầu:\n' +
+            `- Đưa ra điểm số từ 0 đến ${maxScore} dựa trên mức độ đúng yêu cầu, chất lượng code/nội dung.\n` +
+            '- Viết feedback ngắn gọn (1-3 câu) bằng tiếng Việt.\n' +
+            '- Trả về đúng định dạng JSON, không kèm giải thích thêm, dạng:\n' +
+            '  {"score": 8.5, "feedback": "Nhận xét ..."}'
+
+        const model = OPENAI_MODEL || 'gpt-4o-mini'
+
+        const aiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [
+                    {
+                        role: 'user',
+                        content: prompt,
+                    },
+                ],
+                temperature: 0.2,
+            }),
+        })
+
+        if (!aiRes.ok) {
+            abort(500, 'Không gọi được AI để chấm điểm')
+        }
+
+        const aiData = await aiRes.json()
+        const content = aiData?.choices?.[0]?.message?.content?.trim() || ''
+
+        let score = null
+        let feedback = ''
+
+        try {
+            const parsed = JSON.parse(content)
+            score = typeof parsed.score === 'number' ? parsed.score : null
+            feedback = typeof parsed.feedback === 'string' ? parsed.feedback : content
+        } catch (_e) {
+            feedback = content
+        }
+
+        if (typeof score !== 'number' || Number.isNaN(score)) {
+            score = 0
+        }
+
+        if (score < 0) score = 0
+        if (score > maxScore) score = maxScore
+
+        submission.score = score
+        submission.aiFeedback = feedback
+        submission.status = 'GRADED'
+        submission.gradedAt = new Date()
+
+        await submission.save()
+
+        return submission
+    }
+}
+
+export default new SubmissionService()
 
 ```
 
@@ -1250,6 +1570,19 @@ export default {
     updateUserStatus,
 }
 
+```
+
+### src\configs\cloudinary.js
+```js
+import { v2 as cloudinary } from 'cloudinary'
+
+cloudinary.config({
+    cloud_name: process.env.CLOUD_NAME,
+    api_key: process.env.CLOUD_API_KEY,
+    api_secret: process.env.CLOUD_API_SECRET
+})
+
+export default cloudinary
 ```
 
 ### src\configs\constants.js
@@ -1381,6 +1714,12 @@ export const VALIDATE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export const VALIDATE_PASSWORD_REGEX =
   /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[\W_])/
 export const VALIDATE_FULL_NAME_REGEX = /^[a-zA-ZÀ-ỹ ]+$/
+
+// =====================
+// AI CONFIG
+// =====================
+export const OPENAI_API_KEY = process.env.OPENAI_API_KEY || null
+export const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini'
 
 ```
 
@@ -2116,7 +2455,277 @@ const swaggerSpec = {
                     404: { $ref: '#/components/responses/NotFoundError' }
                 }
             }
-        }
+        },
+
+        // ==========================================
+        // SUBMISSION APIs
+        // ==========================================
+        '/api/assignments/{id}/submissions': {
+            post: {
+                tags: ['Assignment'],
+                summary: 'Nộp bài tập',
+                description: `
+Nộp bài cho một assignment cụ thể.
+
+- Yêu cầu đăng nhập (role STUDENT).
+- Sinh viên phải thuộc lớp học (course) của assignment.
+- Mỗi sinh viên chỉ được nộp **1 lần** cho mỗi assignment.
+                `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của assignment (MongoDB ObjectId)',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    file: {
+                                        type: 'string',
+                                        format: 'binary',
+                                        description: 'File bài nộp (pdf/doc/docx/zip/rar/txt/js/ts/tsx/java/c/cpp/py, tối đa 5MB)',
+                                    },
+                                },
+                                required: ['file'],
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    201: {
+                        description: 'Nộp bài thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Nộp bài thành công',
+                                    data: {
+                                        id: '66f1c0...',
+                                        assignment: '66f1bf...',
+                                        student: '65f2...',
+                                        fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                        status: 'SUBMITTED',
+                                        createdAt: '2026-03-01T10:00:00.000Z',
+                                        updatedAt: '2026-03-01T10:00:00.000Z',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: {
+                        description: 'Thiếu file hoặc file không hợp lệ',
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: {
+                        description: 'Sinh viên không thuộc khóa học của assignment',
+                    },
+                    404: {
+                        description: 'Assignment không tồn tại',
+                    },
+                    409: {
+                        description: 'Đã nộp bài cho assignment này rồi',
+                    },
+                },
+            },
+            get: {
+                tags: ['Assignment'],
+                summary: 'Danh sách bài nộp của một assignment (Giảng viên)',
+                description: 'Lấy danh sách tất cả bài nộp của sinh viên cho một assignment. Chỉ giảng viên (LECTURER) được phép.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của assignment (MongoDB ObjectId)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách bài nộp thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách bài nộp thành công',
+                                    data: [
+                                        {
+                                            id: '66f1c0...',
+                                            assignment: '66f1bf...',
+                                            student: {
+                                                id: '65f2...',
+                                                fullName: 'Nguyen Van A',
+                                                email: 'b21dccn001@stu.ptit.edu.vn',
+                                                userCode: 'B21DCCN001',
+                                            },
+                                            fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                            status: 'SUBMITTED',
+                                            createdAt: '2026-03-01T10:00:00.000Z',
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                },
+            },
+        },
+
+        '/api/submissions/{id}': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Xem chi tiết bài nộp (Giảng viên)',
+                description: 'Lấy chi tiết một bài nộp, bao gồm thông tin sinh viên và assignment. Chỉ giảng viên (LECTURER) được phép.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp (Submission ID)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy chi tiết bài nộp thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy chi tiết bài nộp thành công',
+                                    data: {
+                                        id: '66f1c0...',
+                                        assignment: {
+                                            id: '66f1bf...',
+                                            title: 'Bài tập tuần 1',
+                                            description: 'Làm bài tập về JS cơ bản',
+                                            dueDate: '2026-03-05T23:59:59.000Z',
+                                        },
+                                        student: {
+                                            id: '65f2...',
+                                            fullName: 'Nguyen Van A',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            userCode: 'B21DCCN001',
+                                        },
+                                        fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                        status: 'SUBMITTED',
+                                        score: null,
+                                        aiFeedback: null,
+                                        createdAt: '2026-03-01T10:00:00.000Z',
+                                        updatedAt: '2026-03-01T10:00:00.000Z',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                },
+            },
+        },
+
+        '/api/submissions/{id}/grade/ai': {
+            post: {
+                tags: ['Assignment'],
+                summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên)',
+                description: `
+Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện tại chỉ hỗ trợ file .txt).
+
+- Chỉ giảng viên (LECTURER) được phép gọi API này.
+- Kết quả sẽ cập nhật trực tiếp vào bài nộp: score, aiFeedback, status = 'GRADED'.
+                `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp (Submission ID)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Chấm điểm tự động thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Chấm điểm tự động bằng AI thành công',
+                                    data: {
+                                        id: '66f1c0...',
+                                        score: 8.5,
+                                        aiFeedback: 'Bài làm tốt, đáp ứng hầu hết yêu cầu, cần cải thiện phần xử lý lỗi.',
+                                        status: 'GRADED',
+                                        gradedAt: '2026-03-01T11:00:00.000Z',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: {
+                        description: 'Định dạng file chưa hỗ trợ chấm tự động (chỉ hỗ trợ .txt)',
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    500: {
+                        description: 'Lỗi khi gọi AI hoặc tải file để chấm điểm',
+                    },
+                },
+            },
+        },
+
+        '/api/my/submissions': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Xem tất cả bài nộp của mình (Sinh viên)',
+                description: 'Lấy danh sách tất cả bài nộp của chính sinh viên hiện tại.',
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách bài nộp của bạn thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách bài nộp của bạn thành công',
+                                    data: [
+                                        {
+                                            id: '66f1c0...',
+                                            assignment: {
+                                                id: '66f1bf...',
+                                                title: 'Bài tập tuần 1',
+                                                description: 'Làm bài tập về JS cơ bản',
+                                                dueDate: '2026-03-05T23:59:59.000Z',
+                                            },
+                                            fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                            status: 'SUBMITTED',
+                                            createdAt: '2026-03-01T10:00:00.000Z',
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+        },
 
     },
 }
@@ -2136,7 +2745,8 @@ export default cors({
         const normalize = (url) => url ? url.replace(/\/$/, '') : url
         const allowedOrigins = [
             normalize(APP_URL_CLIENT),
-            normalize(APP_URL_API)
+            normalize(APP_URL_API),
+            'http://localhost:3000'
         ]
         if (!origin) return callback(null, true)
 
@@ -2527,20 +3137,37 @@ const mongoose = require('mongoose')
 const SubmissionSchema = new mongoose.Schema({
     assignment: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Assignment'
+        ref: 'Assignment',
+        required: true
     },
+
     student: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+        ref: 'User',
+        required: true
     },
-    submittedAt: Date,
+    submittedAt: {
+        type: Date,
+        default: Date.now
+    },
     status: {
         type: String,
         enum: ['NOT_SUBMITTED', 'SUBMITTED', 'LATE', 'GRADED'],
         default: 'NOT_SUBMITTED'
     },
-    score: Number,
-    aiFeedback: String,
+    fileUrl: {
+        type: String,
+        required: true
+    },
+    score: {
+        type: Number,
+        min: 0,
+        max: 10
+    },
+    aiFeedback: {
+        type: String,
+        default: null
+    },   
     gradedAt: Date
 }, { timestamps: true })
 
@@ -2714,8 +3341,53 @@ export default function routes(app) {
 ### src\routes\submission.route.js
 ```js
 import {Router} from 'express'
+import upload from '../app/middleware/upload.middleware'
+import submissionController from '../app/controllers/submission.controller'
+import {authMiddleware} from '../app/middleware/auth.middleware'
+import {authorize} from '../app/middleware/role.middleware'
 
 const submissionRoute = Router()
+
+// Sinh viên nộp bài
+submissionRoute.post(
+    '/assignments/:id/submissions',
+    authMiddleware,
+    authorize('STUDENT'),
+    upload.single('file'),
+    submissionController.createSubmission
+)
+
+// Giảng viên xem danh sách bài nộp của một assignment
+submissionRoute.get(
+    '/assignments/:id/submissions',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.getSubmissionsByAssignment
+)
+
+// Giảng viên xem chi tiết một bài nộp
+submissionRoute.get(
+    '/submissions/:id',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.getSubmissionDetail
+)
+
+// Giảng viên chấm điểm tự động bằng AI cho một bài nộp
+submissionRoute.post(
+    '/submissions/:id/grade/ai',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.gradeSubmissionAI
+)
+
+// Sinh viên xem tất cả bài nộp của mình
+submissionRoute.get(
+    '/my/submissions',
+    authMiddleware,
+    authorize('STUDENT'),
+    submissionController.getMySubmissions
+)
 
 export default submissionRoute
 ```

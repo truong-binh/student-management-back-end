@@ -125,3 +125,9 @@ export const VALIDATE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export const VALIDATE_PASSWORD_REGEX =
   /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[\W_])/
 export const VALIDATE_FULL_NAME_REGEX = /^[a-zA-ZÀ-ỹ ]+$/
+
+// =====================
+// AI CONFIG
+// =====================
+export const OPENAI_API_KEY = process.env.OPENAI_API_KEY || null
+export const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini'

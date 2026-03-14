@@ -690,6 +690,276 @@ const swaggerSpec = {
         },
 
         // ==========================================
+        // SUBMISSION APIs
+        // ==========================================
+        '/api/assignments/{id}/submissions': {
+            post: {
+                tags: ['Assignment'],
+                summary: 'Nộp bài tập',
+                description: `
+Nộp bài cho một assignment cụ thể.
+
+- Yêu cầu đăng nhập (role STUDENT).
+- Sinh viên phải thuộc lớp học (course) của assignment.
+- Mỗi sinh viên chỉ được nộp **1 lần** cho mỗi assignment.
+                `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của assignment (MongoDB ObjectId)',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    file: {
+                                        type: 'string',
+                                        format: 'binary',
+                                        description: 'File bài nộp (pdf/doc/docx/zip/rar/txt/js/ts/tsx/java/c/cpp/py, tối đa 5MB)',
+                                    },
+                                },
+                                required: ['file'],
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    201: {
+                        description: 'Nộp bài thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Nộp bài thành công',
+                                    data: {
+                                        id: '66f1c0...',
+                                        assignment: '66f1bf...',
+                                        student: '65f2...',
+                                        fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                        status: 'SUBMITTED',
+                                        createdAt: '2026-03-01T10:00:00.000Z',
+                                        updatedAt: '2026-03-01T10:00:00.000Z',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: {
+                        description: 'Thiếu file hoặc file không hợp lệ',
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: {
+                        description: 'Sinh viên không thuộc khóa học của assignment',
+                    },
+                    404: {
+                        description: 'Assignment không tồn tại',
+                    },
+                    409: {
+                        description: 'Đã nộp bài cho assignment này rồi',
+                    },
+                },
+            },
+            get: {
+                tags: ['Assignment'],
+                summary: 'Danh sách bài nộp của một assignment (Giảng viên)',
+                description: 'Lấy danh sách tất cả bài nộp của sinh viên cho một assignment. Chỉ giảng viên (LECTURER) được phép.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của assignment (MongoDB ObjectId)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách bài nộp thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách bài nộp thành công',
+                                    data: [
+                                        {
+                                            id: '66f1c0...',
+                                            assignment: '66f1bf...',
+                                            student: {
+                                                id: '65f2...',
+                                                fullName: 'Nguyen Van A',
+                                                email: 'b21dccn001@stu.ptit.edu.vn',
+                                                userCode: 'B21DCCN001',
+                                            },
+                                            fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                            status: 'SUBMITTED',
+                                            createdAt: '2026-03-01T10:00:00.000Z',
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                },
+            },
+        },
+
+        '/api/submissions/{id}': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Xem chi tiết bài nộp (Giảng viên)',
+                description: 'Lấy chi tiết một bài nộp, bao gồm thông tin sinh viên và assignment. Chỉ giảng viên (LECTURER) được phép.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp (Submission ID)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy chi tiết bài nộp thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy chi tiết bài nộp thành công',
+                                    data: {
+                                        id: '66f1c0...',
+                                        assignment: {
+                                            id: '66f1bf...',
+                                            title: 'Bài tập tuần 1',
+                                            description: 'Làm bài tập về JS cơ bản',
+                                            dueDate: '2026-03-05T23:59:59.000Z',
+                                        },
+                                        student: {
+                                            id: '65f2...',
+                                            fullName: 'Nguyen Van A',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            userCode: 'B21DCCN001',
+                                        },
+                                        fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                        status: 'SUBMITTED',
+                                        score: null,
+                                        aiFeedback: null,
+                                        createdAt: '2026-03-01T10:00:00.000Z',
+                                        updatedAt: '2026-03-01T10:00:00.000Z',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                },
+            },
+        },
+
+        '/api/submissions/{id}/grade/ai': {
+            post: {
+                tags: ['Assignment'],
+                summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên)',
+                description: `
+Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện tại chỉ hỗ trợ file .txt).
+
+- Chỉ giảng viên (LECTURER) được phép gọi API này.
+- Kết quả sẽ cập nhật trực tiếp vào bài nộp: score, aiFeedback, status = 'GRADED'.
+                `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp (Submission ID)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Chấm điểm tự động thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Chấm điểm tự động bằng AI thành công',
+                                    data: {
+                                        id: '66f1c0...',
+                                        score: 8.5,
+                                        aiFeedback: 'Bài làm tốt, đáp ứng hầu hết yêu cầu, cần cải thiện phần xử lý lỗi.',
+                                        status: 'GRADED',
+                                        gradedAt: '2026-03-01T11:00:00.000Z',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: {
+                        description: 'Định dạng file chưa hỗ trợ chấm tự động (chỉ hỗ trợ .txt)',
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    500: {
+                        description: 'Lỗi khi gọi AI hoặc tải file để chấm điểm',
+                    },
+                },
+            },
+        },
+
+        '/api/my/submissions': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Xem tất cả bài nộp của mình (Sinh viên)',
+                description: 'Lấy danh sách tất cả bài nộp của chính sinh viên hiện tại.',
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách bài nộp của bạn thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách bài nộp của bạn thành công',
+                                    data: [
+                                        {
+                                            id: '66f1c0...',
+                                            assignment: {
+                                                id: '66f1bf...',
+                                                title: 'Bài tập tuần 1',
+                                                description: 'Làm bài tập về JS cơ bản',
+                                                dueDate: '2026-03-05T23:59:59.000Z',
+                                            },
+                                            fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                            status: 'SUBMITTED',
+                                            createdAt: '2026-03-01T10:00:00.000Z',
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+        },
+
+        // ==========================================
         // ASSIGNMENT APIs
         // ==========================================
         '/api/courses/{courseId}/assignments': {

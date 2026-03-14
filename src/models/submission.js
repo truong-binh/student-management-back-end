@@ -3,20 +3,38 @@ const mongoose = require('mongoose')
 const SubmissionSchema = new mongoose.Schema({
     assignment: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Assignment'
+        ref: 'Assignment',
+        required: true
     },
+
     student: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+        ref: 'User',
+        required: true
     },
-    submittedAt: Date,
+    fileName: { type: String },
+    submittedAt: {
+        type: Date,
+        default: Date.now
+    },
     status: {
         type: String,
         enum: ['NOT_SUBMITTED', 'SUBMITTED', 'LATE', 'GRADED'],
         default: 'NOT_SUBMITTED'
     },
-    score: Number,
-    aiFeedback: String,
+    fileUrl: {
+        type: String,
+        required: true
+    },
+    score: {
+        type: Number,
+        min: 0,
+        max: 10
+    },
+    aiFeedback: {
+        type: String,
+        default: null
+    },   
     gradedAt: Date
 }, { timestamps: true })
 
