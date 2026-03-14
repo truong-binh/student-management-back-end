@@ -3,26 +3,32 @@ import Submission from '../../models/submission'
 import Assignment from '../../models/assignment'
 import CourseStudent from '../../models/course-student'
 import {abort} from '@/utils/helpers'
-import {OPENAI_API_KEY, OPENAI_MODEL} from '@/configs'
+import {OPENAI_API_KEY} from '@/configs'
 
 // Hàm helper parse PDF - lazy import để tránh lỗi DOMMatrix lúc startup
-async function extractPdfText(buffer) {
-    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const pdfjs = pdfjsLib.default ?? pdfjsLib 
-    const loadingTask = pdfjs.getDocument({
-        data: new Uint8Array(buffer),
-        useSystemFonts: true,
-        disableFontFace: true,
-        isEvalSupported: false,
+function extractPdfText(buffer) {
+    return new Promise((resolve, reject) => {
+        const PDFParser = require('pdf2json')
+        const parser = new PDFParser()
+
+        parser.on('pdfParser_dataReady', (data) => {
+            try {
+                const text = data.Pages
+                    .flatMap(page => page.Texts)
+                    .map(t => decodeURIComponent(t.R.map(r => r.T).join('')))
+                    .join(' ')
+                resolve(text)
+            } catch (e) {
+                reject(e)
+            }
+        })
+
+        parser.on('pdfParser_dataError', (err) => {
+            reject(new Error(err.parserError))
+        })
+
+        parser.parseBuffer(buffer)
     })
-    const pdf = await loadingTask.promise
-    let text = ''
-    for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i)
-        const content = await page.getTextContent()
-        text += content.items.map(item => item.str).join(' ') + '\n'
-    }
-    return text
 }
 
 class SubmissionService {
@@ -34,7 +40,7 @@ class SubmissionService {
 
         // Kiểm tra sinh viên có thuộc khóa học của bài tập không
         const isInCourse = await CourseStudent.exists({
-            course: assignment.course,
+            course: assignment.courseId,
             student: studentId,
         })
 
@@ -147,13 +153,42 @@ class SubmissionService {
         const assignment = submission.assignment || {}
         const maxScore = typeof assignment.maxScore === 'number' ? assignment.maxScore : 10
 
+        // Fetch file đề bài nếu có
+        let assignmentFileText = ''
+        if (assignment.fileUrl) {
+            try {
+                const assignmentFileRes = await fetch(assignment.fileUrl)
+                if (assignmentFileRes.ok) {
+                    const lowerAssignmentUrl = assignment.fileUrl.toLowerCase()
+                    if (lowerAssignmentUrl.endsWith('.pdf')) {
+                        const buf = Buffer.from(await assignmentFileRes.arrayBuffer())
+                        assignmentFileText = await extractPdfText(buf)
+                    } else if (lowerAssignmentUrl.endsWith('.docx') || lowerAssignmentUrl.endsWith('.doc')) {
+                        const buf = Buffer.from(await assignmentFileRes.arrayBuffer())
+                        const result = await mammoth.extractRawText({ buffer: buf })
+                        assignmentFileText = result.value
+                    } else {
+                        assignmentFileText = await assignmentFileRes.text()
+                    }
+                }
+            } catch (_e) {
+                // Không fetch được file đề bài thì bỏ qua, vẫn chấm bằng title + description
+            }
+        }
+
         const prompt =
             'Bạn là giảng viên chấm bài lập trình.\n\n' +
             'Thông tin bài tập:\n' +
             `- Tiêu đề: ${assignment.title || ''}\n` +
             `- Mô tả: ${assignment.description || ''}\n` +
-            `- Thang điểm tối đa: ${maxScore}\n\n` +
-            'Nội dung bài nộp của sinh viên (dạng text):\n' +
+            `- Thang điểm tối đa: ${maxScore}\n` +
+            (assignmentFileText
+                ? '\nNội dung đề bài (file đính kèm):\n' +
+                  '----------------------\n' +
+                  `${assignmentFileText.slice(0, 3000)}\n` +
+                  '----------------------\n'
+                : '') +
+            '\nNội dung bài nộp của sinh viên:\n' +
             '----------------------\n' +
             `${studentText.slice(0, 6000)}\n` +
             '----------------------\n\n' +
@@ -163,27 +198,22 @@ class SubmissionService {
             '- Trả về đúng định dạng JSON, không kèm giải thích thêm, dạng:\n' +
             '  {"score": 8.5, "feedback": "Nhận xét ..."}'
 
-        const model = OPENAI_MODEL || 'gpt-4o-mini'
-
-        const aiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+        const aiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${apiKey}`,
             },
             body: JSON.stringify({
-                model,
-                messages: [
-                    {
-                        role: 'user',
-                        content: prompt,
-                    },
-                ],
+                model: 'llama-3.3-70b-versatile',
+                messages: [{ role: 'user', content: prompt }],
                 temperature: 0.2,
             }),
         })
 
         if (!aiRes.ok) {
+            const errBody = await aiRes.json()
+            console.error('Groq error:', errBody)
             abort(500, 'Không gọi được AI để chấm điểm')
         }
 
@@ -216,6 +246,31 @@ class SubmissionService {
         await submission.save()
 
         return submission
+    }
+
+    async getNotSubmittedStudents({assignmentId}) {
+        // 1. Lấy assignment để biết thuộc course nào
+        const assignment = await Assignment.findById(assignmentId)
+        if (!assignment) abort(404, 'Bài tập không tồn tại')
+
+        // 2. Lấy tất cả sinh viên trong course
+        const courseStudents = await CourseStudent.find({
+            course: assignment.courseId,
+        }).populate('student', 'fullName email userCode')
+
+        // 3. Lấy danh sách studentId đã nộp
+        const submissions = await Submission.find({
+            assignment: assignmentId,
+        }).select('student')
+
+        const submittedIds = new Set(submissions.map(s => s.student.toString()))
+
+        // 4. Lọc ra những người chưa nộp
+        const notSubmitted = courseStudents
+            .filter(cs => !submittedIds.has(cs.student._id.toString()))
+            .map(cs => cs.student)
+
+        return notSubmitted
     }
 }
 

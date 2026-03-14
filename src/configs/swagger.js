@@ -816,6 +816,48 @@ Nộp bài cho một assignment cụ thể.
             },
         },
 
+        '/api/assignments/{id}/submissions/not-submitted': {
+            get: {
+                tags: ['Submission'],
+                summary: 'Danh sách sinh viên chưa nộp bài (Giảng viên)',
+                description: 'Lấy danh sách sinh viên thuộc khóa học của assignment nhưng chưa nộp bài.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của assignment (MongoDB ObjectId)',
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Danh sách sinh viên chưa nộp bài',
+                                    data: [
+                                        {
+                                            _id: '65f2...',
+                                            fullName: 'Nguyen Van A',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            userCode: 'B21DCCN001',
+                                        },
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { description: 'Assignment không tồn tại' },
+                },
+            },
+        },
+
         '/api/submissions/{id}': {
             get: {
                 tags: ['Submission'],

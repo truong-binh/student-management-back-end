@@ -286,7 +286,101 @@ if (process.env.__ESLINT__ === 'true') {
 
 ### src\app\controllers\assignment.controller.js
 ```js
+import {
+    getAssignmentsByCourseService,
+    createAssignmentService,
+    getAssignmentByIdService,
+    updateAssignmentService,
+    deleteAssignmentService
+} from '@/app/services/assignment.service'
 
+// Hàm dùng chung để chặn quyền: Chỉ Giảng viên mới qua được
+const checkLecturerRole = (req, res) => {
+    const role = req.user?.role?.toUpperCase()
+    if (role !== 'LECTURER') {
+        res.status(403).json({
+            success: false,
+            message: 'Bạn không có quyền thực hiện thao tác này'
+        })
+        return false
+    }
+    return true
+}
+
+export const getAssignmentsByCourse = async (req, res) => {
+    // Lấy danh sách thì cả LECTURER và STUDENT đều xem được
+    const { courseId } = req.params
+    const result = await getAssignmentsByCourseService(courseId)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Lấy danh sách bài tập thành công',
+        data: result
+    })
+}
+
+export const createAssignment = async (req, res) => {
+    // 1. Chặn quyền: Phải là Giảng viên
+    if (!checkLecturerRole(req, res)) return
+
+    // 2. Lấy ID khóa học từ URL và ID giảng viên đang đăng nhập từ Token
+    const { courseId } = req.params
+    const lecturerId = req.user.id || req.user._id
+
+    // 3. Truyền xuống Service để kiểm tra quyền "Chủ sở hữu khóa học" và Lưu DB
+    const result = await createAssignmentService(courseId, lecturerId, req.body)
+
+    return res.status(201).json({
+        status: 201,
+        success: true,
+        message: 'Tạo bài tập thành công',
+        data: result
+    })
+}
+
+export const getAssignmentById = async (req, res) => {
+    const { id } = req.params
+    const result = await getAssignmentByIdService(id)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Lấy thông tin bài tập thành công',
+        data: result
+    })
+}
+
+export const updateAssignment = async (req, res) => {
+    if (!checkLecturerRole(req, res)) return
+
+    const { id } = req.params
+    const lecturerId = req.user.id || req.user._id
+
+    const result = await updateAssignmentService(id, lecturerId, req.body)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Cập nhật bài tập thành công',
+        data: result
+    })
+}
+
+export const deleteAssignment = async (req, res) => {
+    if (!checkLecturerRole(req, res)) return
+
+    const { id } = req.params
+    const lecturerId = req.user.id || req.user._id
+
+    await deleteAssignmentService(id, lecturerId)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Xóa bài tập thành công'
+    })
+}
 ```
 
 ### src\app\controllers\attendance.controller.js
@@ -383,7 +477,7 @@ import {
     updateCourseService,
     deleteCourseService
 } from '../services/course.service'
-
+//
 // Hàm tự động check quyền LECTURER (Thay thế cho middleware bị lỗi)
 // BẮT BUỘC PHẢI CÓ ĐỦ (req, res)
 const checkLecturerRole = (req, res) => {
@@ -724,7 +818,165 @@ export default upload
 
 ### src\app\services\assignment.service.js
 ```js
+import mongoose from 'mongoose'
+import Assignment from '@/models/assignment'
+import Course from '@/models/course'
+import { abort } from '@/utils/helpers'
 
+// ==========================================
+// CÁC HÀM TIỆN ÍCH (HELPERS LÀM SẠCH CODE)
+// ==========================================
+
+// 1. Chặn lỗi 500 khi ID truyền vào không đúng chuẩn MongoDB
+const validateObjectId = (id, message = 'Định dạng ID không hợp lệ') => {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        abort(400, message)
+    }
+}
+
+// 2. Kiểm tra Quyền Sở Hữu Khóa Học
+const checkCourseOwnership = async (courseId, lecturerId) => {
+    validateObjectId(courseId, 'ID Khóa học không hợp lệ')
+    
+    const course = await Course.findById(courseId).lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+
+    // Nếu ID giảng viên tạo khóa học KHÁC với ID giảng viên đang đăng nhập -> Chặn!
+    if (course.lecturerId.toString() !== lecturerId.toString()) {
+        abort(403, 'Chỉ giảng viên tạo khóa học mới có quyền quản lý bài tập của khóa này')
+    }
+    return course
+}
+
+// 3. Tính toán Trạng thái Động (Dynamic Status)
+const formatAssignmentStatus = (assignment) => {
+    const now = new Date()
+    const dueDate = new Date(assignment.dueDate)
+    
+    // Gắn thêm trường status vào object trước khi trả về Frontend
+    return {
+        ...assignment,
+        status: now > dueDate ? 'Quá hạn' : 'Đang mở'
+    }
+}
+
+// ==========================================
+// CÁC HÀM XỬ LÝ LOGIC CHÍNH (SERVICES)
+// ==========================================
+
+export const createAssignmentService = async (courseId, lecturerId, data) => {
+    const { title, description, fileUrl, dueDate, maxScore } = data
+
+    // 1. Kiểm tra quyền sở hữu khóa học
+    await checkCourseOwnership(courseId, lecturerId)
+
+    // 2. Validate dữ liệu đầu vào
+    if (!title || !dueDate) {
+        abort(400, 'Tiêu đề và hạn nộp bài là bắt buộc')
+    }
+
+    // 3. Chặn ngày nộp ở quá khứ
+    const parsedDueDate = new Date(dueDate)
+    if (parsedDueDate <= new Date()) {
+        abort(400, 'Hạn nộp bài phải là một thời điểm trong tương lai')
+    }
+
+    // 4. Lưu vào Database
+    const assignment = await Assignment.create({
+        courseId,
+        title: title.trim(),
+        description: description?.trim(),
+        fileUrl: fileUrl?.trim(),
+        dueDate: parsedDueDate,
+        maxScore: typeof maxScore !== 'undefined' ? Number(maxScore) : 10
+    })
+
+    return formatAssignmentStatus(assignment.toObject())
+}
+
+export const getAssignmentsByCourseService = async (courseId) => {
+    validateObjectId(courseId, 'ID Khóa học không hợp lệ')
+
+    // Lấy toàn bộ bài tập của khóa học, sắp xếp bài mới nhất lên đầu
+    const assignments = await Assignment.find({ courseId })
+        .sort({ createdAt: -1 })
+        .lean()
+
+    // Chạy qua từng bài tập và nhét thêm chữ "Đang mở" / "Quá hạn" vào
+    return assignments.map(formatAssignmentStatus)
+}
+
+export const getAssignmentByIdService = async (id) => {
+    validateObjectId(id, 'ID Bài tập không hợp lệ')
+
+    const assignment = await Assignment.findById(id).lean()
+    
+    if (!assignment) {
+        abort(404, 'Không tìm thấy bài tập')
+    }
+
+    return formatAssignmentStatus(assignment)
+}
+
+export const updateAssignmentService = async (id, lecturerId, updateData) => {
+    validateObjectId(id, 'ID Bài tập không hợp lệ')
+
+    // 1. Tìm bài tập để lấy ra courseId
+    const existingAssignment = await Assignment.findById(id).lean()
+    if (!existingAssignment) {
+        abort(404, 'Không tìm thấy bài tập để cập nhật')
+    }
+
+    // 2. Kiểm tra quyền sở hữu của Khóa học chứa bài tập này
+    await checkCourseOwnership(existingAssignment.courseId, lecturerId)
+
+    // 3. Lọc và Validate dữ liệu cập nhật
+    const { title, description, fileUrl, dueDate, maxScore } = updateData
+    const updatePayload = {}
+
+    if (title) updatePayload.title = title.trim()
+    if (typeof description !== 'undefined') updatePayload.description = description.trim()
+    if (typeof fileUrl !== 'undefined') updatePayload.fileUrl = fileUrl.trim()
+    if (typeof maxScore !== 'undefined') updatePayload.maxScore = Number(maxScore)
+    
+    // Nếu có đổi ngày nộp, phải check xem ngày đó có hợp lệ không
+    if (dueDate) {
+        const parsedDueDate = new Date(dueDate)
+        if (parsedDueDate <= new Date()) {
+            abort(400, 'Hạn nộp bài phải là một thời điểm trong tương lai')
+        }
+        updatePayload.dueDate = parsedDueDate
+    }
+
+    // 4. Cập nhật vào Database
+    const updatedAssignment = await Assignment.findByIdAndUpdate(
+        id, 
+        updatePayload, 
+        { new: true, runValidators: true }
+    ).lean()
+
+    return formatAssignmentStatus(updatedAssignment)
+}
+
+export const deleteAssignmentService = async (id, lecturerId) => {
+    validateObjectId(id, 'ID Bài tập không hợp lệ')
+
+    // 1. Tìm bài tập
+    const existingAssignment = await Assignment.findById(id).lean()
+    if (!existingAssignment) {
+        abort(404, 'Không tìm thấy bài tập để xóa')
+    }
+
+    // 2. Kiểm tra quyền sở hữu
+    await checkCourseOwnership(existingAssignment.courseId, lecturerId)
+
+    // 3. Xóa sổ
+    await Assignment.findByIdAndDelete(id)
+    
+    return true
+}
 ```
 
 ### src\app\services\attendance.service.js
@@ -918,6 +1170,10 @@ export const loginService = async ({email, password}) => {
         throw new Error('Tài khoản chưa xác thực email')
     }
 
+    if (user.status !== 'ACTIVE') {
+        throw new Error('Tài khoản đã bị vô hiệu hóa')
+    }
+
     const isMatch = await bcrypt.compare(password, user.password)
 
     if (!isMatch) {
@@ -1105,7 +1361,7 @@ const validateObjectId = (id) => {
 }
 
 export const createCourseService = async (data) => {
-    const { courseCode, courseName, semester, credits, lecturerId } = data
+    const { courseCode, courseName, semester, credits, description, lecturerId } = data
 
     // 1. Kiểm tra thiếu trường bắt buộc
     if (!courseCode || !courseName || !semester) {
@@ -1141,6 +1397,7 @@ export const createCourseService = async (data) => {
         courseName: courseName.trim(),
         semester: semester.trim(),
         credits: parsedCredits,
+        description: description?.trim(),
         lecturerId
     })
 
@@ -1202,7 +1459,7 @@ export const getCourseByIdService = async (id) => {
 export const updateCourseService = async (id, updateData) => {
     validateObjectId(id)
 
-    const { courseCode, courseName, semester, credits } = updateData
+    const { courseCode, courseName, semester, credits, description } = updateData
     
     // 1. Fix lỗi Unexpected use of undefined
     if (typeof credits !== 'undefined') {
@@ -1217,7 +1474,7 @@ export const updateCourseService = async (id, updateData) => {
     }
 
     // 2. Fix lỗi 'updatePayload' is never reassigned (Đổi let thành const)
-    const updatePayload = { courseName, semester, credits }
+    const updatePayload = { courseName, semester, credits, description }
 
     if (courseCode) {
         const codeRegex = /^[a-zA-Z0-9]+$/
@@ -1288,11 +1545,32 @@ export const sendEmail = async ({ to, subject, html }) => {
 
 ### src\app\services\submission.service.js
 ```js
+import mammoth from 'mammoth'
 import Submission from '../../models/submission'
 import Assignment from '../../models/assignment'
 import CourseStudent from '../../models/course-student'
 import {abort} from '@/utils/helpers'
 import {OPENAI_API_KEY, OPENAI_MODEL} from '@/configs'
+
+// Hàm helper parse PDF - lazy import để tránh lỗi DOMMatrix lúc startup
+async function extractPdfText(buffer) {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const pdfjs = pdfjsLib.default ?? pdfjsLib 
+    const loadingTask = pdfjs.getDocument({
+        data: new Uint8Array(buffer),
+        useSystemFonts: true,
+        disableFontFace: true,
+        isEvalSupported: false,
+    })
+    const pdf = await loadingTask.promise
+    let text = ''
+    for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i)
+        const content = await page.getTextContent()
+        text += content.items.map(item => item.str).join(' ') + '\n'
+    }
+    return text
+}
 
 class SubmissionService {
     async createSubmission({assignmentId, studentId, file}) {
@@ -1320,6 +1598,7 @@ class SubmissionService {
                 assignment: assignmentId,
                 student: studentId,
                 fileUrl: file.path,
+                fileName: file.originalname, 
                 status: 'SUBMITTED',
             })
 
@@ -1376,24 +1655,41 @@ class SubmissionService {
         }
 
         const fileUrl = submission.fileUrl
-        const lower = (fileUrl || '').toLowerCase()
+        const lower = (submission.fileName || submission.fileUrl || '').toLowerCase()
 
         const textExtensions = ['.txt', '.js', '.ts', '.tsx', '.py', '.java', '.c', '.cpp', '.json', '.md']
+        const pdfExtensions = ['.pdf']
+        const docxExtensions = ['.docx', '.doc']
 
-        const matchedExt = textExtensions.find((ext) => lower.endsWith(ext))
+        const supportedExtensions = [...textExtensions, ...pdfExtensions, ...docxExtensions]
+        const matchedExt = supportedExtensions.find((ext) => lower.endsWith(ext))
 
         if (!matchedExt) {
-            abort(
-                400,
-                'Hiện tại chỉ hỗ trợ chấm tự động cho các file text/code (.txt, .js, .ts, .tsx, .py, .java, .c, .cpp, .json, .md)',
-            )
+            abort(400, 'Chỉ hỗ trợ chấm tự động cho file text/code, PDF và DOCX')
         }
 
         const fileRes = await fetch(fileUrl)
         if (!fileRes.ok) {
             abort(500, 'Không tải được file bài nộp để chấm điểm')
         }
-        const studentText = await fileRes.text()
+
+        let studentText = ''
+
+        if (pdfExtensions.includes(matchedExt)) {
+            // PDF: đọc buffer rồi parse
+            const arrayBuffer = await fileRes.arrayBuffer()
+            const buffer = Buffer.from(arrayBuffer)
+            studentText = await extractPdfText(buffer)
+        } else if (docxExtensions.includes(matchedExt)) {
+            // DOCX: đọc buffer rồi extract text
+            const arrayBuffer = await fileRes.arrayBuffer()
+            const buffer = Buffer.from(arrayBuffer)
+            const result = await mammoth.extractRawText({buffer})
+            studentText = result.value
+        } else {
+            // Text/code thuần
+            studentText = await fileRes.text()
+        }
 
         const assignment = submission.assignment || {}
         const maxScore = typeof assignment.maxScore === 'number' ? assignment.maxScore : 10
@@ -1800,7 +2096,6 @@ const swaggerSpec = {
         },
     },
 
-    // ...existing code...
     servers: [
         {
             url:
@@ -1819,7 +2114,8 @@ const swaggerSpec = {
         { name: 'User', description: 'User management' },
         { name: 'Course', description: 'Course management' },
         { name: 'Attendance', description: 'Attendance APIs' },
-        { name: 'Assignment', description: 'Assignment & submission' },
+        { name: 'Assignment', description: 'Assignment APIs' },
+        { name: 'Submission', description: 'Submission APIs' },
         { name: 'Test', description: 'Testing APIs' },
     ],
 
@@ -2365,7 +2661,8 @@ const swaggerSpec = {
                                     courseCode: { type: 'string', example: 'INT1332' },
                                     courseName: { type: 'string', example: 'Lập trình Web' },
                                     semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
-                                    credits: { type: 'number', example: 3 }
+                                    credits: { type: 'number', example: 3 },
+                                    description: { type: 'string', example: 'Môn học này cung cấp kiến thức nền tảng về HTML, CSS, JavaScript và cách xây dựng ứng dụng web cơ bản'}
                                 }
                             }
                         }
@@ -2422,7 +2719,9 @@ const swaggerSpec = {
                                 properties: {
                                     courseName: { type: 'string', example: 'Lập trình Web nâng cao' },
                                     semester: { type: 'string', example: 'Học kỳ 2 - 2026' },
-                                    credits: { type: 'number', example: 4 }
+                                    credits: { type: 'number', example: 4 },
+                                    description: { type: 'string', example: 'Nhập mô tả về môn học này'}
+                                
                                 }
                             }
                         }
@@ -2462,7 +2761,7 @@ const swaggerSpec = {
         // ==========================================
         '/api/assignments/{id}/submissions': {
             post: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Nộp bài tập',
                 description: `
 Nộp bài cho một assignment cụ thể.
@@ -2536,7 +2835,7 @@ Nộp bài cho một assignment cụ thể.
                 },
             },
             get: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Danh sách bài nộp của một assignment (Giảng viên)',
                 description: 'Lấy danh sách tất cả bài nộp của sinh viên cho một assignment. Chỉ giảng viên (LECTURER) được phép.',
                 security: [{ BearerAuth: [] }],
@@ -2585,7 +2884,7 @@ Nộp bài cho một assignment cụ thể.
 
         '/api/submissions/{id}': {
             get: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Xem chi tiết bài nộp (Giảng viên)',
                 description: 'Lấy chi tiết một bài nộp, bao gồm thông tin sinh viên và assignment. Chỉ giảng viên (LECTURER) được phép.',
                 security: [{ BearerAuth: [] }],
@@ -2640,7 +2939,7 @@ Nộp bài cho một assignment cụ thể.
 
         '/api/submissions/{id}/grade/ai': {
             post: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên)',
                 description: `
 Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện tại chỉ hỗ trợ file .txt).
@@ -2692,7 +2991,7 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
 
         '/api/my/submissions': {
             get: {
-                tags: ['Assignment'],
+                tags: ['Submission'],
                 summary: 'Xem tất cả bài nộp của mình (Sinh viên)',
                 description: 'Lấy danh sách tất cả bài nộp của chính sinh viên hiện tại.',
                 security: [{ BearerAuth: [] }],
@@ -2727,6 +3026,146 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
             },
         },
 
+        // ==========================================
+        // ASSIGNMENT APIs
+        // ==========================================
+        '/api/courses/{courseId}/assignments': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Lấy danh sách bài tập của một khóa học',
+                description: 'Cả Giảng viên và Sinh viên đều xem được. Trạng thái (Đang mở/Quá hạn) được tính toán tự động dựa trên thời gian thực.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Lấy danh sách thành công' },
+                    401: { description: 'Chưa đăng nhập' }
+                }
+            },
+            post: {
+                tags: ['Assignment'],
+                summary: 'Tạo bài tập mới cho khóa học',
+                description: 'Chỉ Giảng viên TẠO RA khóa học này mới có quyền thêm bài tập.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['title', 'dueDate'],
+                                properties: {
+                                    title: { type: 'string', example: 'Bài tập thực hành số 1' },
+                                    description: { type: 'string', example: 'Sinh viên làm bài và nộp lại link Github' },
+                                    fileUrl: { type: 'string', example: 'https://link-de-bai.pdf' },
+                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-20T23:59:00Z' },
+                                    maxScore: { type: 'number', example: 10 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Tạo bài tập thành công' },
+                    400: { description: 'Dữ liệu không hợp lệ hoặc Hạn nộp là ngày trong quá khứ' },
+                    403: { description: 'Không có quyền tạo (Không phải chủ khóa học)' }
+                }
+            }
+        },
+
+        '/api/assignments/{id}': {
+            get: {
+                tags: ['Assignment'],
+                summary: 'Xem chi tiết một bài tập',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của bài tập',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Thành công' },
+                    404: { description: 'Không tìm thấy bài tập' }
+                }
+            },
+            put: {
+                tags: ['Assignment'],
+                summary: 'Cập nhật thông tin bài tập',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép cập nhật.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của bài tập',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    title: { type: 'string', example: 'Bài tập thực hành số 1 (Đã sửa)' },
+                                    description: { type: 'string', example: 'Cập nhật lại yêu cầu bài tập' },
+                                    fileUrl: { type: 'string', example: 'https://link-de-bai-v2.pdf' },
+                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-25T23:59:00Z' },
+                                    maxScore: { type: 'number', example: 10 }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    403: { description: 'Không có quyền sửa' },
+                    404: { description: 'Không tìm thấy bài tập' }
+                }
+            },
+            delete: {
+                tags: ['Assignment'],
+                summary: 'Xóa bài tập',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép xóa.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của bài tập',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Không có quyền xóa' },
+                    404: { description: 'Không tìm thấy bài tập' }
+                }
+            }
+        }
     },
 }
 
@@ -2986,26 +3425,43 @@ export default function standardResponseHandler(req, res, next) {
 
 ### src\models\assignment.js
 ```js
-const mongoose = require('mongoose')
+import mongoose from 'mongoose'
 
 const AssignmentSchema = new mongoose.Schema({
-    course: {
+    courseId: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Course'
+        ref: 'Course',
+        required: [true, 'ID Khóa học là bắt buộc']
     },
-    week: Number,
-    title: String,
-    description: String,
-    type: {
+    title: { 
+        type: String, 
+        required: [true, 'Tiêu đề bài tập là bắt buộc'],
+        trim: true 
+    },
+    description: { 
+        type: String, 
+        trim: true 
+    },
+    fileUrl: {
         type: String,
-        enum: ['HOMEWORK', 'QUIZ', 'PRACTICE']
+        trim: true // Link file bài tập từ hệ thống upload trả về
     },
-    dueDate: Date,
-    maxScore: Number
-}, { timestamps: true })
+    dueDate: { 
+        type: Date, 
+        required: [true, 'Hạn nộp bài là bắt buộc']
+    },
+    maxScore: { 
+        type: Number, 
+        default: 10,
+        min: [0, 'Điểm không được âm'],
+        max: [100, 'Điểm tối đa là 100']
+    }
+}, { 
+    timestamps: true,
+    versionKey: false 
+})
 
-module.exports = mongoose.model('Assignment', AssignmentSchema)
-
+export default mongoose.model('Assignment', AssignmentSchema)
 ```
 
 ### src\models\attendance.js
@@ -3076,6 +3532,7 @@ const CourseSchema = new mongoose.Schema({
     courseName: { type: String, required: true },
     semester: { type: String },
     credits: { type: Number, default: 3, min: [1, 'Số tín chỉ tối thiểu là 1'], max: [10, 'Số tín chỉ tối đa là 10'] },
+    description: { type: String },
     lecturerId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
@@ -3146,6 +3603,7 @@ const SubmissionSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    fileName: { type: String },
     submittedAt: {
         type: Date,
         default: Date.now
@@ -3232,10 +3690,29 @@ export const sendWithSendGrid = async ({ to, subject, html, from }) => {
 ### src\routes\assignment.route.js
 ```js
 import {Router} from 'express'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { asyncHandler } from '@/utils/helpers'
 
-const assignmentRoute = Router()
+import {
+    getAssignmentsByCourse,
+    createAssignment,
+    getAssignmentById,
+    updateAssignment,
+    deleteAssignment
+} from '@/app/controllers/assignment.controller'
 
-export default assignmentRoute
+const assignmentRouter = Router({ mergeParams: true })
+
+// 1. Nhóm API đi qua đường dẫn /courses/:courseId/assignments
+assignmentRouter.get('/', authMiddleware, asyncHandler(getAssignmentsByCourse))
+assignmentRouter.post('/', authMiddleware, asyncHandler(createAssignment))
+
+// 2. Nhóm API đi qua đường dẫn trực tiếp /assignments/:id
+assignmentRouter.get('/:id', authMiddleware, asyncHandler(getAssignmentById))
+assignmentRouter.put('/:id', authMiddleware, asyncHandler(updateAssignment))
+assignmentRouter.delete('/:id', authMiddleware, asyncHandler(deleteAssignment))
+
+export default assignmentRouter
 ```
 
 ### src\routes\attendance.route.js
@@ -3294,7 +3771,11 @@ import {
 import { authMiddleware } from '@/app/middleware/auth.middleware'
 import { asyncHandler } from '@/utils/helpers'
 
+import assignmentRouter from './assignment.route'
+
 const courseRouter = Router()
+
+courseRouter.use('/:courseId/assignments', assignmentRouter)
 
 // Tất cả đều phải đi qua authMiddleware để đảm bảo đã đăng nhập
 courseRouter.get('/', authMiddleware, asyncHandler(getAllCourses))
@@ -3322,7 +3803,7 @@ export default function routes(app) {
     app.use('/api/courses', courseRoute)
     app.use('/api/attendance', attendanceRoute)
     app.use('/api/assignments', assignmentRoute)
-    app.use('/api/submissions', submissionRoute)
+    app.use('/api', submissionRoute)
     app.use('/api/test', testRoute)
     app.use('/api/users', userRoute)
 

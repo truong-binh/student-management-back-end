@@ -15,6 +15,14 @@ submissionRoute.post(
     submissionController.createSubmission
 )
 
+// Giảng viên xem danh sách sinh viên chưa nộp
+submissionRoute.get(
+    '/assignments/:id/submissions/not-submitted',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.getNotSubmittedStudents
+)
+
 // Giảng viên xem danh sách bài nộp của một assignment
 submissionRoute.get(
     '/assignments/:id/submissions',

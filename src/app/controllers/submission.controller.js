@@ -102,6 +102,20 @@ class SubmissionController {
             next(error)
         }
     }
+
+    async getNotSubmittedStudents(req, res, next) {
+        try {
+            const assignmentId = req.params.id
+            const result = await submissionService.getNotSubmittedStudents({ assignmentId })
+            res.json({
+                success: true,
+                message: 'Danh sách sinh viên chưa nộp bài',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
 }
 
 export default new SubmissionController()
