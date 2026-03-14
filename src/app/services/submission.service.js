@@ -57,7 +57,7 @@ class SubmissionService {
                 assignment: assignmentId,
                 student: studentId,
                 fileUrl: file.path,
-                fileName: file.originalname, 
+                fileName: file.originalname,
                 status: 'SUBMITTED',
             })
 
