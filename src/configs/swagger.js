@@ -691,6 +691,250 @@ const swaggerSpec = {
         },
 
         // ==========================================
+        // STUDENT MANAGEMENT APIs
+        // ==========================================
+        '/api/courses/{courseid}/students': {
+            get: {
+                tags: ['Course'],
+                summary: 'Lấy danh sách sinh viên của lớp học phần',
+                description: 'Trả về danh sách tất cả sinh viên thuộc một khóa học (course) cụ thể. Yêu cầu đã đăng nhập.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    },
+                    {
+                        name: 'page',
+                        in: 'query',
+                        schema: { type: 'integer', default: 1 },
+                        description: 'Số trang (bắt đầu từ 1)'
+                    },
+                    {
+                        name: 'limit',
+                        in: 'query',
+                        schema: { type: 'integer', default: 10 },
+                        description: 'Số lượng sinh viên mỗi trang'
+                    },
+                    {
+                        name: 'search',
+                        in: 'query',
+                        schema: { type: 'string' },
+                        description: 'Tìm kiếm theo mã sinh viên, tên hoặc email'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách sinh viên thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy danh sách sinh viên thành công',
+                                    data: {
+                                        items: [
+                                            {
+                                                _id: '66f1c0...',
+                                                course: '66f1bf...',
+                                                student: {
+                                                    _id: '65f2...',
+                                                    userCode: 'B21DCCN001',
+                                                    email: 'b21dccn001@stu.ptit.edu.vn',
+                                                    fullName: 'Nguyen Van A',
+                                                    status: 'ACTIVE'
+                                                },
+                                                joinedAt: '2026-03-01T10:00:00.000Z'
+                                            }
+                                        ],
+                                        pagination: {
+                                            totalItems: 30,
+                                            currentPage: 1,
+                                            itemsPerPage: 10,
+                                            totalPages: 3
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            },
+            post: {
+                tags: ['Course'],
+                summary: 'Thêm một sinh viên vào lớp học phần',
+                description: 'Chỉ LECTURER mới được phép. Thêm một sinh viên cụ thể vào khóa học.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['studentId'],
+                                properties: {
+                                    studentId: { type: 'string', example: '65f2dccn001', description: 'ID của sinh viên (MongoDB ObjectId)' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: {
+                        description: 'Thêm sinh viên vào lớp thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 201,
+                                    success: true,
+                                    message: 'Thêm sinh viên vào lớp thành công',
+                                    data: {
+                                        _id: '66f1c0...',
+                                        course: '66f1bf...',
+                                        student: {
+                                            _id: '65f2...',
+                                            userCode: 'B21DCCN001',
+                                            email: 'b21dccn001@stu.ptit.edu.vn',
+                                            fullName: 'Nguyen Van A'
+                                        },
+                                        joinedAt: '2026-03-01T10:00:00.000Z'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    400: { $ref: '#/components/responses/ValidationError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' },
+                    409: {
+                        description: 'Sinh viên đã được thêm vào lớp học phần này'
+                    }
+                }
+            }
+        },
+
+        '/api/courses/{courseid}/students/{studentid}': {
+            delete: {
+                tags: ['Course'],
+                summary: 'Xóa một sinh viên khỏi lớp học phần',
+                description: 'Chỉ LECTURER mới được phép. Xóa sinh viên khỏi khóa học.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    },
+                    {
+                        name: 'studentid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của sinh viên (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Xóa sinh viên khỏi lớp thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Xóa sinh viên khỏi lớp thành công'
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: {
+                        description: 'Sinh viên không thuộc lớp học phần này hoặc khóa học không tồn tại'
+                    }
+                }
+            }
+        },
+
+        '/api/courses/{courseid}/import-students': {
+            post: {
+                tags: ['Course'],
+                summary: 'Import danh sách sinh viên vào lớp học phần',
+                description: 'Chỉ LECTURER mới được phép. Import nhiều sinh viên cùng lúc từ danh sách ID.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['studentIds'],
+                                properties: {
+                                    studentIds: {
+                                        type: 'array',
+                                        items: { type: 'string' },
+                                        example: ['65f2dccn001', '65f2dccn002', '65f2dccn003'],
+                                        description: 'Mảng ID của các sinh viên (MongoDB ObjectIds)'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Import danh sách sinh viên thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Import danh sách sinh viên thành công',
+                                    data: {
+                                        success: true,
+                                        totalRequested: 3,
+                                        importedCount: 2,
+                                        skippedCount: 1,
+                                        errors: []
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    400: { $ref: '#/components/responses/ValidationError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+
+        // ==========================================
         // SUBMISSION APIs
         // ==========================================
         '/api/assignments/{id}/submissions': {
