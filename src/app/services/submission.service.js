@@ -107,6 +107,9 @@ class SubmissionService {
         if (!submission) {
             abort(404, 'Bài nộp không tồn tại')
         }
+        if (submission.status === 'GRADED') {
+            abort(400, 'Bài nộp này đã được chấm điểm rồi')
+        }
 
         const apiKey = OPENAI_API_KEY || process.env.OPENAI_API_KEY
         if (!apiKey) {

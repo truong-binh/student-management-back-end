@@ -812,16 +812,32 @@ const ALLOWED_EXTENSIONS = [
     'txt', 'md', 'json',
     'js', 'ts', 'tsx',
     'java', 'c', 'cpp', 'py',
-    'zip', 'rar'
 ]
+
+// Bỏ dấu tiếng Việt và ký tự đặc biệt
+function normalizeFilename(filename) {
+    return filename
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')  // bỏ dấu
+        .replace(/đ/g, 'd').replace(/Đ/g, 'D')
+        .replace(/[^a-zA-Z0-9._-]/g, '_') // thay ký tự lạ bằng _
+        .replace(/_+/g, '_')              // gộp nhiều _ liên tiếp
+}
 
 const storage = new CloudinaryStorage({
     cloudinary,
     params: (req, file) => {
+        const ext = file.originalname.split('.').pop().toLowerCase()
+        const nameWithoutExt = file.originalname.replace(/\.[^/.]+$/, '')
+        const normalized = normalizeFilename(nameWithoutExt)
+
         return {
             folder: 'submissions',
             resource_type: 'raw',
-            public_id: `${Date.now()}_${file.originalname.replace(/\s+/g, '_').replace(/\.[^/.]+$/, '')}`,
+            public_id: `${Date.now()}_${normalized}`,
+            use_filename: false,
+            unique_filename: false,
+            format: ext,   // ← Cloudinary tự append .pdf vào URL
         }
     },
 })
@@ -1631,7 +1647,7 @@ class SubmissionService {
             const submission = await Submission.create({
                 assignment: assignmentId,
                 student: studentId,
-                fileUrl: file.path.replace('/raw/upload/', '/raw/upload/fl_attachment:false/'),
+                fileUrl: file.path,
                 fileName: file.originalname,
                 status: 'SUBMITTED',
             })
