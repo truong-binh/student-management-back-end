@@ -40,8 +40,13 @@ export const createAssignment = async (req, res) => {
     const { courseId } = req.params
     const lecturerId = req.user.id || req.user._id
 
+    const assignmentData = { ...req.body }
+    if (req.file && req.file.path) {
+        assignmentData.fileUrl = req.file.path
+    }
+
     // 3. Truyền xuống Service để kiểm tra quyền "Chủ sở hữu khóa học" và Lưu DB
-    const result = await createAssignmentService(courseId, lecturerId, req.body)
+    const result = await createAssignmentService(courseId, lecturerId, assignmentData)
 
     return res.status(201).json({
         status: 201,
@@ -69,7 +74,12 @@ export const updateAssignment = async (req, res) => {
     const { id } = req.params
     const lecturerId = req.user.id || req.user._id
 
-    const result = await updateAssignmentService(id, lecturerId, req.body)
+    const updateData = { ...req.body }
+    if (req.file && req.file.path) {
+        updateData.fileUrl = req.file.path
+    }
+
+    const result = await updateAssignmentService(id, lecturerId, updateData)
 
     return res.status(200).json({
         status: 200,

@@ -1042,15 +1042,15 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                 requestBody: {
                     required: true,
                     content: {
-                        'application/json': {
+                        'multipart/form-data': {
                             schema: {
                                 type: 'object',
                                 required: ['title', 'dueDate'],
                                 properties: {
                                     title: { type: 'string', example: 'Bài tập thực hành số 1' },
-                                    description: { type: 'string', example: 'Sinh viên làm bài và nộp lại link Github' },
-                                    fileUrl: { type: 'string', example: 'https://link-de-bai.pdf' },
-                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-20T23:59:00Z' },
+                                    description: { type: 'string', example: 'Sinh viên làm bài và nộp lại file' },
+                                    file: { type: 'string', format: 'binary', description: 'File đính kèm (pdf/doc/zip...)' },
+                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-20T00:00:00Z' },
                                     maxScore: { type: 'number', example: 10 }
                                 }
                             }
@@ -1101,14 +1101,15 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                 requestBody: {
                     required: true,
                     content: {
-                        'application/json': {
+                        'multipart/form-data': {
                             schema: {
                                 type: 'object',
+                                required: ['title', 'dueDate'],
                                 properties: {
-                                    title: { type: 'string', example: 'Bài tập thực hành số 1 (Đã sửa)' },
-                                    description: { type: 'string', example: 'Cập nhật lại yêu cầu bài tập' },
-                                    fileUrl: { type: 'string', example: 'https://link-de-bai-v2.pdf' },
-                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-25T23:59:00Z' },
+                                    title: { type: 'string', example: 'Bài tập thực hành số 1 (đã sửa)' },
+                                    description: { type: 'string', example: 'Sinh viên làm bài và nộp lại file' },
+                                    file: { type: 'string', format: 'binary', description: 'File đính kèm (pdf/doc/zip...)' },
+                                    dueDate: { type: 'string', format: 'date-time', example: '2026-03-20T00:00:00Z' },
                                     maxScore: { type: 'number', example: 10 }
                                 }
                             }
