@@ -1,6 +1,9 @@
-import {Router} from 'express'
+import { Router } from 'express'
 import { authMiddleware } from '@/app/middleware/auth.middleware'
 import { asyncHandler } from '@/utils/helpers'
+
+// 1. THÊM DÒNG NÀY: Import middleware upload đã cấu hình sẵn Cloudinary
+import upload from '@/app/middleware/upload.middleware' 
 
 import {
     getAssignmentsByCourse,
@@ -12,13 +15,17 @@ import {
 
 const assignmentRouter = Router({ mergeParams: true })
 
-// 1. Nhóm API đi qua đường dẫn /courses/:courseId/assignments
+// Lấy danh sách
 assignmentRouter.get('/', authMiddleware, asyncHandler(getAssignmentsByCourse))
-assignmentRouter.post('/', authMiddleware, asyncHandler(createAssignment))
 
-// 2. Nhóm API đi qua đường dẫn trực tiếp /assignments/:id
+// Chèn upload.single('file') vào trước createAssignment
+assignmentRouter.post('/', authMiddleware, upload.single('file'), asyncHandler(createAssignment))
+
+// Chèn upload.single('file') vào trước updateAssignment (để sửa file đính kèm)
+assignmentRouter.put('/:id', authMiddleware, upload.single('file'), asyncHandler(updateAssignment))
+
+// Xem chi tiết và Xóa giữ nguyên
 assignmentRouter.get('/:id', authMiddleware, asyncHandler(getAssignmentById))
-assignmentRouter.put('/:id', authMiddleware, asyncHandler(updateAssignment))
 assignmentRouter.delete('/:id', authMiddleware, asyncHandler(deleteAssignment))
 
 export default assignmentRouter
