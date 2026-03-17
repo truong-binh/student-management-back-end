@@ -3,6 +3,7 @@ import CourseStudent from '@/models/course-student'
 import Course from '@/models/course'
 import User from '@/models/user'
 import { abort } from '@/utils/helpers'
+import { readExcelFile, validateExcelData, parseExcelData, createExcelFile } from '@/utils/helpers/excel.helper'
 
 // ==========================================
 // VALIDATION UTILITIES
@@ -232,4 +233,154 @@ export const importStudentsService = async (courseId, studentIds) => {
         skippedCount,
         errors
     }
+}
+
+// ==========================================
+// EXCEL IMPORT/EXPORT SERVICES
+// ==========================================
+
+/**
+ * Import sinh viên từ file Excel
+ * @param {string} courseId - ID khóa học
+ * @param {Buffer} fileBuffer - Buffer của file Excel
+ * @returns {Object} Kết quả import
+ */
+export const importStudentsFromExcelService = async (courseId, fileBuffer) => {
+    validateObjectId(courseId)
+
+    // 1. Kiểm tra khóa học tồn tại
+    const course = await Course.findById(courseId).lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+
+    // 2. Đọc dữ liệu từ Excel
+    let excelData
+    try {
+        excelData = readExcelFile(fileBuffer)
+    } catch (error) {
+        abort(400, error.message)
+    }
+
+    // 3. Validate dữ liệu (cần có cột: userCode hoặc email hoặc fullName)
+    const validation = validateExcelData(excelData, ['userCode'])
+    if (!validation.valid) {
+        abort(400, `Dữ liệu Excel không hợp lệ: ${validation.errors.join(', ')}`)
+    }
+
+    // 4. Tìm sinh viên dựa vào userCode
+    const userCodes = excelData.map(row => row.userCode?.trim().toUpperCase()).filter(Boolean)
+    
+    const students = await User.find({
+        userCode: { $in: userCodes }
+    }).lean()
+
+    const studentMap = {}
+    students.forEach(student => {
+        studentMap[student.userCode] = student._id
+    })
+
+    // 5. Lọc sinh viên có tồn tại
+    const validStudentIds = []
+    const notFoundUsers = []
+
+    excelData.forEach(row => {
+        const userCode = row.userCode?.trim().toUpperCase()
+        if (studentMap[userCode]) {
+            validStudentIds.push(studentMap[userCode])
+        } else {
+            notFoundUsers.push(userCode)
+        }
+    })
+
+    if (validStudentIds.length === 0) {
+        abort(400, `Không tìm thấy sinh viên nào: ${notFoundUsers.join(', ')}`)
+    }
+
+    // 6. Lấy danh sách sinh viên đã có trong lớp
+    const existingEnrollments = await CourseStudent.find({
+        course: courseId,
+        student: { $in: validStudentIds }
+    }).lean()
+
+    const existingStudentIds = existingEnrollments.map(e => e.student.toString())
+    const newStudentIds = validStudentIds.filter(id => !existingStudentIds.includes(id.toString()))
+
+    // 7. Thêm sinh viên mới vào lớp
+    let importedCount = 0
+    const skippedCount = existingStudentIds.length
+    const errors = []
+
+    if (newStudentIds.length > 0) {
+        try {
+            const enrollments = newStudentIds.map(studentId => ({
+                course: courseId,
+                student: studentId,
+                joinedAt: new Date()
+            }))
+
+            await CourseStudent.insertMany(enrollments)
+            importedCount = newStudentIds.length
+        } catch (error) {
+            errors.push(`Lỗi khi thêm sinh viên: ${error.message}`)
+        }
+    }
+
+    return {
+        success: true,
+        totalInFile: excelData.length,
+        totalFound: validStudentIds.length,
+        importedCount,
+        skippedCount,
+        notFoundUsers,
+        errors
+    }
+}
+
+/**
+ * Export danh sách sinh viên thành file Excel
+ * @param {string} courseId - ID khóa học
+ * @returns {Promise<Buffer>} Buffer của file Excel
+ */
+export const exportStudentsToExcelService = async (courseId) => {
+    validateObjectId(courseId)
+
+    // 1. Kiểm tra khóa học tồn tại
+    const course = await Course.findById(courseId).lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+
+    // 2. Lấy danh sách sinh viên
+    const enrollments = await CourseStudent.find({ course: courseId })
+        .populate('student', 'userCode email fullName status')
+        .lean()
+
+    if (enrollments.length === 0) {
+        abort(404, 'Lớp học phần này chưa có sinh viên')
+    }
+
+    // 3. Chuyển đổi dữ liệu thành định dạng export
+    const exportData = enrollments.map((enrollment, index) => ({
+        'STT': index + 1,
+        'Mã sinh viên': enrollment.student.userCode,
+        'Họ tên': enrollment.student.fullName,
+        'Email': enrollment.student.email,
+        'Trạng thái': enrollment.student.status,
+        'Ngày tham gia': new Date(enrollment.joinedAt).toLocaleDateString('vi-VN')
+    }))
+
+    // 4. Tạo file Excel
+    const columns = [
+        { header: 'STT', key: 'STT', width: 8 },
+        { header: 'Mã sinh viên', key: 'Mã sinh viên', width: 18 },
+        { header: 'Họ tên', key: 'Họ tên', width: 25 },
+        { header: 'Email', key: 'Email', width: 30 },
+        { header: 'Trạng thái', key: 'Trạng thái', width: 12 },
+        { header: 'Ngày tham gia', key: 'Ngày tham gia', width: 15 }
+    ]
+
+    const buffer = await createExcelFile(exportData, `students_${courseId}`, columns)
+
+    return buffer
 }

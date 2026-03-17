@@ -2,7 +2,9 @@ import {
     addStudentToCourseService,
     removeStudentFromCourseService,
     getCourseStudentsService,
-    importStudentsService
+    importStudentsService,
+    importStudentsFromExcelService,
+    exportStudentsToExcelService
 } from '../services/course-student.service'
 
 // Hàm tự động check quyền LECTURER
@@ -98,4 +100,74 @@ export const importStudents = async (req, res) => {
         message: 'Import danh sách sinh viên thành công',
         data: result
     })
+}
+
+/**
+ * Import sinh viên từ file Excel
+ * POST /courses/:courseId/import-students-excel
+ */
+export const importStudentsFromExcel = async (req, res) => {
+    if (!checkLecturerRole(req, res)) return
+
+    const { courseId } = req.params
+
+    // Kiểm tra file đã upload
+    if (!req.file) {
+        return res.status(400).json({
+            success: false,
+            message: 'Vui lòng tải lên file Excel'
+        })
+    }
+
+    // Kiểm tra định dạng file
+    const allowedMimes = [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-excel'
+    ]
+
+    if (!allowedMimes.includes(req.file.mimetype)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Chỉ chấp nhận file Excel (.xlsx, .xls)'
+        })
+    }
+
+    try {
+        const result = await importStudentsFromExcelService(courseId, req.file.buffer)
+
+        return res.status(200).json({
+            status: 200,
+            success: true,
+            message: 'Import sinh viên từ Excel thành công',
+            data: result
+        })
+    } catch (error) {
+        return res.status(400).json({
+            success: false,
+            message: error.message
+        })
+    }
+}
+
+/**
+ * Export danh sách sinh viên thành file Excel
+ * GET /courses/:courseId/export-students
+ */
+export const exportStudents = async (req, res) => {
+    const { courseId } = req.params
+
+    try {
+        const buffer = await exportStudentsToExcelService(courseId)
+
+        // Set response headers để download file
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        res.setHeader('Content-Disposition', `attachment; filename="students_${courseId}.xlsx"`)
+
+        return res.send(buffer)
+    } catch (error) {
+        return res.status(400).json({
+            success: false,
+            message: error.message
+        })
+    }
 }
