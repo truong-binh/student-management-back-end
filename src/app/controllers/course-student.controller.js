@@ -2,6 +2,7 @@ import {
     addStudentToCourseService,
     removeStudentFromCourseService,
     getCourseStudentsService,
+    getStudentsByCourseService,
     importStudentsService,
     importStudentsFromExcelService,
     exportStudentsToExcelService
@@ -29,6 +30,7 @@ export const addStudentToCourse = async (req, res) => {
 
     const { courseId } = req.params
     const { studentId } = req.body
+    const lecturerId = req.user?.id
 
     if (!studentId) {
         return res.status(400).json({
@@ -37,7 +39,7 @@ export const addStudentToCourse = async (req, res) => {
         })
     }
 
-    const result = await addStudentToCourseService(courseId, studentId)
+    const result = await addStudentToCourseService(courseId, studentId, lecturerId)
 
     return res.status(201).json({
         status: 201,
@@ -55,8 +57,9 @@ export const removeStudentFromCourse = async (req, res) => {
     if (!checkLecturerRole(req, res)) return
 
     const { courseId, studentId } = req.params
+    const lecturerId = req.user?.id
 
-    await removeStudentFromCourseService(courseId, studentId)
+    await removeStudentFromCourseService(courseId, studentId, lecturerId)
 
     return res.status(200).json({
         status: 200,
@@ -66,13 +69,35 @@ export const removeStudentFromCourse = async (req, res) => {
 }
 
 /**
- * Lấy danh sách sinh viên của lớp học phần
- * GET /courses/:courseId/students
+ * Lấy danh sách sinh viên của lớp học phần (có phân trang)
+ * GET /courses/:courseId/students?page=1&limit=10&search=...&sortBy=userCode&sortOrder=asc
  */
 export const getCourseStudents = async (req, res) => {
     const { courseId } = req.params
+    const userId = req.user?.id
+    const userRole = req.user?.role
 
-    const result = await getCourseStudentsService(courseId, req.query)
+    // Kiểm tra nếu có query params phân trang, dùng service có phân trang
+    if (req.query.page || req.query.limit || req.query.search) {
+        const result = await getStudentsByCourseService(courseId, userId, userRole, {
+            page: req.query.page,
+            limit: req.query.limit,
+            search: req.query.search,
+            sortBy: req.query.sortBy,
+            sortOrder: req.query.sortOrder
+        })
+
+        return res.status(200).json({
+            status: 200,
+            success: true,
+            message: 'Lấy danh sách sinh viên thành công',
+            data: result.data,
+            pagination: result.pagination
+        })
+    }
+
+    // Nếu không có query params, lấy toàn bộ danh sách (không phân trang)
+    const result = await getCourseStudentsService(courseId, userId, userRole, req.query)
 
     return res.status(200).json({
         status: 200,

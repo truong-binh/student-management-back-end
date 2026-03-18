@@ -59,7 +59,8 @@ courseRouter.delete('/:id', authMiddleware, asyncHandler(deleteCourse))
 // STUDENT MANAGEMENT ROUTES
 // ==========================================
 
-// GET: Lấy danh sách sinh viên của lớp học phần
+// GET: Lấy danh sách sinh viên của lớp học phần (có phân trang tùy chọn)
+// ?page=1&limit=10&search=B21&sortBy=userCode&sortOrder=asc
 courseRouter.get('/:courseId/students', authMiddleware, asyncHandler(getCourseStudents))
 
 // GET: Export danh sách sinh viên thành file Excel

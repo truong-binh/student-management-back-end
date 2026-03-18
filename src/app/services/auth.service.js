@@ -18,7 +18,7 @@ import {abort, generateToken} from '@/utils/helpers'
  * ===============================
  */
 export const registerService = async (data) => {
-    const {userCode, userCodeYear, email, password, fullName} = data
+    const {userCode, userCodeYear, email, password, fullName, className, birthDate} = data
 
     if (!userCode || !userCodeYear || !email || !password || !fullName) {
         abort(400, 'Thiếu thông tin đăng ký')
@@ -47,6 +47,8 @@ export const registerService = async (data) => {
         email,
         password: hashedPassword,
         fullName,
+        className,
+        birthDate,
         role: 'STUDENT',
         status: 'INACTIVE',
         emailVerified: false,
