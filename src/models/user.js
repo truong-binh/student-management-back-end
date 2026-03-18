@@ -6,6 +6,8 @@ const UserSchema = new mongoose.Schema({
     password: { type: String, required: true },
     userCodeYear: { type: String },
     fullName: String,
+    className: String,
+    birthDate: Date,
     role: {
         type: String,
         enum: ['STUDENT', 'LECTURER'],

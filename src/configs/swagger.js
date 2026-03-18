@@ -934,6 +934,104 @@ const swaggerSpec = {
             }
         },
 
+        '/api/courses/{courseid}/import-students-excel': {
+            post: {
+                tags: ['Course'],
+                summary: 'Import sinh viên từ file Excel',
+                description: 'Chỉ LECTURER được phép. Upload file Excel để import danh sách sinh viên.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                required: ['file'],
+                                properties: {
+                                    file: {
+                                        type: 'string',
+                                        format: 'binary',
+                                        description: 'File Excel (.xlsx, .xls) với cột "userCode" bắt buộc'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Import sinh viên từ Excel thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Import sinh viên từ Excel thành công',
+                                    data: {
+                                        success: true,
+                                        totalInFile: 30,
+                                        totalFound: 28,
+                                        importedCount: 25,
+                                        skippedCount: 3,
+                                        notFoundUsers: ['B21DCCN999'],
+                                        errors: []
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    400: { $ref: '#/components/responses/ValidationError' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+
+        '/api/courses/{courseid}/export-students': {
+            get: {
+                tags: ['Course'],
+                summary: 'Export danh sách sinh viên thành file Excel',
+                description: 'Tải xuống danh sách sinh viên của lớp học phần dưới dạng file Excel.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseid',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'File Excel được tải xuống thành công',
+                        content: {
+                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+                                schema: {
+                                    type: 'string',
+                                    format: 'binary'
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: {
+                        description: 'Khóa học không tồn tại hoặc lớp chưa có sinh viên'
+                    }
+                }
+            }
+        },
+
         // ==========================================
         // SUBMISSION APIs
         // ==========================================

@@ -2,7 +2,8 @@ import mongoose from 'mongoose'
 import CourseStudent from '@/models/course-student'
 import Course from '@/models/course'
 import User from '@/models/user'
-import { abort } from '@/utils/helpers'
+import { abort, splitFullName } from '@/utils/helpers'
+import { readExcelFile, validateExcelData, parseExcelData, createExcelFile } from '@/utils/helpers/excel.helper'
 
 // ==========================================
 // VALIDATION UTILITIES
@@ -28,9 +29,10 @@ const validateStudentObjectId = (id) => {
  * Thêm sinh viên vào lớp học phần
  * @param {string} courseId - ID khóa học
  * @param {string} studentId - ID sinh viên
+ * @param {string} lecturerId - ID giảng viên (lấy từ token)
  * @returns {Object} Thông tin sinh viên đã thêm
  */
-export const addStudentToCourseService = async (courseId, studentId) => {
+export const addStudentToCourseService = async (courseId, studentId, lecturerId) => {
     validateObjectId(courseId)
     validateStudentObjectId(studentId)
 
@@ -40,13 +42,18 @@ export const addStudentToCourseService = async (courseId, studentId) => {
         abort(404, 'Không tìm thấy khóa học')
     }
 
-    // 2. Kiểm tra sinh viên tồn tại
+    // 2. Kiểm tra giảng viên của lớp (nếu có lecturerId trong course)
+    if (course.lecturerId && course.lecturerId.toString() !== lecturerId) {
+        abort(403, 'Bạn không phải giảng viên của lớp này')
+    }
+
+    // 3. Kiểm tra sinh viên tồn tại
     const student = await User.findById(studentId).lean()
     if (!student) {
         abort(404, 'Không tìm thấy sinh viên')
     }
 
-    // 3. Kiểm tra sinh viên đã tồn tại trong lớp
+    // 4. Kiểm tra sinh viên đã tồn tại trong lớp
     const existingEnrollment = await CourseStudent.findOne({
         course: courseId,
         student: studentId
@@ -56,15 +63,15 @@ export const addStudentToCourseService = async (courseId, studentId) => {
         abort(409, 'Sinh viên đã được thêm vào lớp học phần này')
     }
 
-    // 4. Thêm sinh viên vào lớp
+    // 5. Thêm sinh viên vào lớp
     const courseStudent = await CourseStudent.create({
         course: courseId,
         student: studentId,
         joinedAt: new Date()
     })
 
-    // 5. Populate thông tin sinh viên và convert to plain object
-    await courseStudent.populate('student', 'userCode email fullName')
+    // 6. Populate thông tin sinh viên và convert to plain object
+    await courseStudent.populate('student', 'userCode email fullName className birthDate')
     const result = courseStudent.toObject()
 
     return result
@@ -74,9 +81,10 @@ export const addStudentToCourseService = async (courseId, studentId) => {
  * Xóa sinh viên khỏi lớp học phần
  * @param {string} courseId - ID khóa học
  * @param {string} studentId - ID sinh viên
+ * @param {string} lecturerId - ID giảng viên (lấy từ token)
  * @returns {boolean} Trả về true nếu xóa thành công
  */
-export const removeStudentFromCourseService = async (courseId, studentId) => {
+export const removeStudentFromCourseService = async (courseId, studentId, lecturerId) => {
     validateObjectId(courseId)
     validateStudentObjectId(studentId)
 
@@ -86,7 +94,12 @@ export const removeStudentFromCourseService = async (courseId, studentId) => {
         abort(404, 'Không tìm thấy khóa học')
     }
 
-    // 2. Xóa sinh viên khỏi lớp
+    // 2. Kiểm tra giảng viên của lớp (nếu có lecturerId trong course)
+    if (course.lecturerId && course.lecturerId.toString() !== lecturerId) {
+        abort(403, 'Bạn không phải giảng viên của lớp này')
+    }
+
+    // 3. Xóa sinh viên khỏi lớp
     const result = await CourseStudent.findOneAndDelete({
         course: courseId,
         student: studentId
@@ -102,10 +115,12 @@ export const removeStudentFromCourseService = async (courseId, studentId) => {
 /**
  * Lấy danh sách sinh viên của lớp học phần
  * @param {string} courseId - ID khóa học
+ * @param {string} userId - ID người dùng hiện tại (lấy từ token)
+ * @param {string} userRole - Role người dùng (LECTURER, STUDENT)
  * @param {Object} query - Tham số tìm kiếm (page, limit, search)
  * @returns {Object} Danh sách sinh viên với pagination
  */
-export const getCourseStudentsService = async (courseId, query = {}) => {
+export const getCourseStudentsService = async (courseId, userId, userRole, query = {}) => {
     validateObjectId(courseId)
 
     const { page = 1, limit = 10, search } = query
@@ -116,6 +131,31 @@ export const getCourseStudentsService = async (courseId, query = {}) => {
         abort(404, 'Không tìm thấy khóa học')
     }
 
+    // 2. Kiểm tra quyền xem danh sách sinh viên
+    const isLecturer = userRole?.toUpperCase() === 'LECTURER'
+    const isStudent = userRole?.toUpperCase() === 'STUDENT'
+
+    if (isLecturer) {
+        // Giảng viên chỉ xem được danh sách lớp của mình
+        if (course.lecturerId && course.lecturerId.toString() !== userId) {
+            abort(403, 'Bạn không phải giảng viên của lớp này')
+        }
+    } else if (isStudent) {
+        // Sinh viên chỉ xem được danh sách lớp mà họ đã đăng ký
+        const isEnrolled = await CourseStudent.findOne({
+            course: courseId,
+            student: userId
+        }).lean()
+
+        if (!isEnrolled) {
+            abort(403, 'Bạn không thuộc lớp học phần này')
+        }
+    } else {
+        // Role khác không được phép xem
+        abort(403, 'Bạn không có quyền xem danh sách sinh viên')
+    }
+
+    // 3. Parse phân trang
     const pageNumber = Math.max(1, parseInt(page, 10) || 1)
     const limitNumber = Math.max(1, parseInt(limit, 10) || 10)
     const skip = (pageNumber - 1) * limitNumber
@@ -128,7 +168,7 @@ export const getCourseStudentsService = async (courseId, query = {}) => {
 
     // 4. Lấy dữ liệu sinh viên với populate
     const query_builder = CourseStudent.find(filter)
-        .populate('student', 'userCode email fullName status')
+        .populate('student', 'userCode email fullName className birthDate status')
         .sort({ joinedAt: -1 })
         .skip(skip)
         .limit(limitNumber)
@@ -231,5 +271,272 @@ export const importStudentsService = async (courseId, studentIds) => {
         importedCount,
         skippedCount,
         errors
+    }
+}
+
+// ==========================================
+// EXCEL IMPORT/EXPORT SERVICES
+// ==========================================
+
+/**
+ * Import sinh viên từ file Excel
+ * Hỗ trợ cột: Mã người học, Họ đệm, Tên, Ngày sinh, Lớp hành chính
+ * @param {string} courseId - ID khóa học
+ * @param {Buffer} fileBuffer - Buffer của file Excel
+ * @returns {Object} Kết quả import
+ */
+export const importStudentsFromExcelService = async (courseId, fileBuffer) => {
+    validateObjectId(courseId)
+
+    // 1. Kiểm tra khóa học tồn tại
+    const course = await Course.findById(courseId).lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+
+    // 2. Đọc dữ liệu từ Excel
+    let excelData
+    try {
+        excelData = readExcelFile(fileBuffer)
+    } catch (error) {
+        abort(400, error.message)
+    }
+
+    // 3. Validate dữ liệu (cần có cột: Mã người học)
+    const validation = validateExcelData(excelData, ['Mã người học'])
+    if (!validation.valid) {
+        abort(400, `Dữ liệu Excel không hợp lệ: ${validation.errors.join(', ')}`)
+    }
+
+    // 4. Tìm sinh viên dựa vào userCode (cột Mã người học)
+    const userCodes = excelData.map(row => {
+        const code = row['Mã người học'] || row.userCode
+        return code?.toString().trim().toUpperCase()
+    }).filter(Boolean)
+    
+    const students = await User.find({
+        userCode: { $in: userCodes }
+    }).lean()
+
+    const studentMap = {}
+    students.forEach(student => {
+        studentMap[student.userCode] = student._id
+    })
+
+    // 5. Lọc sinh viên có tồn tại
+    const validStudentIds = []
+    const notFoundUsers = []
+
+    excelData.forEach((row, index) => {
+        const userCode = (row['Mã người học'] || row.userCode)?.toString().trim().toUpperCase()
+        if (studentMap[userCode]) {
+            validStudentIds.push(studentMap[userCode])
+        } else {
+            notFoundUsers.push(`Dòng ${index + 2}: ${userCode}`)
+        }
+    })
+
+    if (validStudentIds.length === 0) {
+        abort(400, `Không tìm thấy sinh viên nào: ${notFoundUsers.join(', ')}`)
+    }
+
+    // 6. Lấy danh sách sinh viên đã có trong lớp
+    const existingEnrollments = await CourseStudent.find({
+        course: courseId,
+        student: { $in: validStudentIds }
+    }).lean()
+
+    const existingStudentIds = existingEnrollments.map(e => e.student.toString())
+    const newStudentIds = validStudentIds.filter(id => !existingStudentIds.includes(id.toString()))
+
+    // 7. Thêm sinh viên mới vào lớp
+    let importedCount = 0
+    const skippedCount = existingStudentIds.length
+    const errors = []
+
+    if (newStudentIds.length > 0) {
+        try {
+            const enrollments = newStudentIds.map(studentId => ({
+                course: courseId,
+                student: studentId,
+                joinedAt: new Date()
+            }))
+
+            await CourseStudent.insertMany(enrollments)
+            importedCount = newStudentIds.length
+        } catch (error) {
+            errors.push(`Lỗi khi thêm sinh viên: ${error.message}`)
+        }
+    }
+
+    return {
+        success: true,
+        totalInFile: excelData.length,
+        totalFound: validStudentIds.length,
+        importedCount,
+        skippedCount,
+        notFoundUsers,
+        errors
+    }
+}
+
+/**
+ * Export danh sách sinh viên thành file Excel
+ * @param {string} courseId - ID khóa học
+ * @returns {Promise<Buffer>} Buffer của file Excel
+ */
+export const exportStudentsToExcelService = async (courseId) => {
+    validateObjectId(courseId)
+
+    // 1. Kiểm tra khóa học tồn tại
+    const course = await Course.findById(courseId).lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+    
+
+    // 2. Lấy danh sách sinh viên
+    const enrollments = await CourseStudent.find({ course: courseId })
+        .populate('student', 'userCode email fullName className birthDate status')
+        .lean()
+
+    if (enrollments.length === 0) {
+        abort(404, 'Lớp học phần này chưa có sinh viên')
+    }
+
+    // 3. Chuyển đổi dữ liệu thành định dạng export
+    const exportData = enrollments.map((enrollment, index) => {
+        const { firstName, lastName } = splitFullName(enrollment.student.fullName)
+        return {
+            'STT': index + 1,
+            'Mã người học': enrollment.student.userCode,
+            'Họ đệm': lastName,
+            'Tên': firstName,
+            'Ngày sinh': enrollment.student.birthDate ? new Date(enrollment.student.birthDate).toLocaleDateString('vi-VN') : '',
+            'Lớp hành chính': enrollment.student.className || ''
+        }
+    })
+
+    // 4. Tạo file Excel
+    const columns = [
+        { header: 'STT', key: 'STT', width: 8 },
+        { header: 'Mã người học', key: 'Mã người học', width: 18 },
+        { header: 'Họ đệm', key: 'Họ đệm', width: 20 },
+        { header: 'Tên', key: 'Tên', width: 15 },
+        { header: 'Ngày sinh', key: 'Ngày sinh', width: 15 },
+        { header: 'Lớp hành chính', key: 'Lớp hành chính', width: 18 }
+    ]
+
+    const buffer = await createExcelFile(exportData, `students_${courseId}`, columns)
+
+    return buffer
+}
+
+/**
+ * Lấy danh sách sinh viên của lớp học phần có phân trang
+ * @param {string} courseId - ID khóa học
+ * @param {string} userId - ID người dùng hiện tại (lấy từ token)
+ * @param {string} userRole - Role người dùng (LECTURER, STUDENT)
+ * @param {Object} options - Tùy chọn phân trang { page: 1, limit: 10, search: '', sortBy: 'userCode', sortOrder: 'asc' }
+ * @returns {Object} { data: [...], pagination: { page, limit, total, totalPages } }
+ */
+export const getStudentsByCourseService = async (courseId, userId, userRole, options = {}) => {
+    validateObjectId(courseId)
+
+    // 1. Kiểm tra khóa học tồn tại
+    const course = await Course.findById(courseId).lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
+
+    // 2. Kiểm tra quyền xem danh sách sinh viên
+    const isLecturer = userRole?.toUpperCase() === 'LECTURER'
+    const isStudent = userRole?.toUpperCase() === 'STUDENT'
+
+    if (isLecturer) {
+        // Giảng viên chỉ xem được danh sách lớp của mình
+        if (course.lecturerId && course.lecturerId.toString() !== userId) {
+            abort(403, 'Bạn không phải giảng viên của lớp này')
+        }
+    } else if (isStudent) {
+        // Sinh viên chỉ xem được danh sách lớp mà họ đã đăng ký
+        const isEnrolled = await CourseStudent.findOne({
+            course: courseId,
+            student: userId
+        }).lean()
+
+        if (!isEnrolled) {
+            abort(403, 'Bạn không thuộc lớp học phần này')
+        }
+    } else {
+        // Role khác không được phép xem
+        abort(403, 'Bạn không có quyền xem danh sách sinh viên')
+    }
+
+    // 3. Parse phân trang
+    const page = Math.max(1, parseInt(options.page) || 1)
+    const limit = Math.max(1, Math.min(100, parseInt(options.limit) || 10))
+    const skip = (page - 1) * limit
+    const search = (options.search || '').trim()
+    const sortBy = options.sortBy || 'userCode'
+    const sortOrder = (options.sortOrder || 'asc').toLowerCase() === 'desc' ? -1 : 1
+
+    // 4. Xây dựng query tìm kiếm
+    const query = { course: courseId }
+
+    // 5. Nếu có search, tìm kiếm theo userCode, email, fullName
+    if (search) {
+        const searchRegex = new RegExp(search, 'i')
+        const matchingUsers = await User.find({
+            $or: [
+                { userCode: searchRegex },
+                { email: searchRegex },
+                { fullName: searchRegex }
+            ]
+        }).select('_id').lean()
+
+        if (matchingUsers.length === 0) {
+            return {
+                data: [],
+                pagination: {
+                    page,
+                    limit,
+                    total: 0,
+                    totalPages: 0
+                }
+            }
+        }
+
+        query.student = { $in: matchingUsers.map(u => u._id) }
+    }
+
+    // 5. Lấy tổng số sinh viên
+    const total = await CourseStudent.countDocuments(query)
+    const totalPages = Math.ceil(total / limit)
+
+    // 6. Lấy danh sách sinh viên với phân trang
+    const enrollments = await CourseStudent.find(query)
+        .populate('student', 'userCode email fullName className birthDate status')
+        .sort({ [`student.${sortBy}`]: sortOrder })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+
+    // 7. Format kết quả
+    const data = enrollments.map(enrollment => ({
+        id: enrollment._id,
+        courseId: enrollment.course,
+        student: enrollment.student,
+        joinedAt: enrollment.joinedAt
+    }))
+
+    return {
+        data,
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages
+        }
     }
 }
