@@ -22,7 +22,7 @@ const checkLecturerRole = (req, res) => {
 export const getAssignmentsByCourse = async (req, res) => {
     // Lấy danh sách thì cả LECTURER và STUDENT đều xem được
     const { courseId } = req.params
-    const result = await getAssignmentsByCourseService(courseId)
+    const result = await getAssignmentsByCourseService(courseId, req.user)
 
     return res.status(200).json({
         status: 200,
@@ -58,7 +58,7 @@ export const createAssignment = async (req, res) => {
 
 export const getAssignmentById = async (req, res) => {
     const { id } = req.params
-    const result = await getAssignmentByIdService(id)
+    const result = await getAssignmentByIdService(id, req.user)
 
     return res.status(200).json({
         status: 200,
