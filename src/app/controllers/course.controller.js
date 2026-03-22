@@ -1,3 +1,4 @@
+// src/app/controllers/course.controller.js
 import {
     createCourseService,
     getAllCoursesService,
@@ -5,13 +6,11 @@ import {
     updateCourseService,
     deleteCourseService
 } from '../services/course.service'
-//
+
 // Hàm tự động check quyền LECTURER (Thay thế cho middleware bị lỗi)
-// BẮT BUỘC PHẢI CÓ ĐỦ (req, res)
 const checkLecturerRole = (req, res) => {
     const role = req.user?.role?.toUpperCase()
     if (role !== 'LECTURER') {
-        // Nếu hàm không nhận được res, dòng res.status này sẽ sập ngay!
         res.status(403).json({
             success: false,
             message: 'Bạn không có quyền thực hiện thao tác này'
@@ -22,9 +21,6 @@ const checkLecturerRole = (req, res) => {
 }
 
 export const createCourse = async (req, res) => {
-    // Nếu hàm check trả về false -> Dừng ngay lập tức
-    // Đảm bảo bạn có truyền đủ (req, res) vào trong ngoặc tròn nhé!
-    // Rất nhiều người hay viết nhầm thành checkLecturerRole(req)
     if (!checkLecturerRole(req, res)) return
 
     const result = await createCourseService({
@@ -33,7 +29,7 @@ export const createCourse = async (req, res) => {
     })
 
     return res.status(201).json({
-        status: 201, // Bổ sung status vào body theo ý Tester
+        status: 201, 
         success: true,
         message: 'Tạo khóa học thành công',
         data: result
@@ -41,7 +37,8 @@ export const createCourse = async (req, res) => {
 }
 
 export const getAllCourses = async (req, res) => {
-    const result = await getAllCoursesService(req.query)
+    // 🎯 Truyền thêm req.user xuống Service để phân quyền xem
+    const result = await getAllCoursesService(req.query, req.user)
 
     return res.status(200).json({
         status: 200,
@@ -52,7 +49,8 @@ export const getAllCourses = async (req, res) => {
 }
 
 export const getCourseById = async (req, res) => {
-    const result = await getCourseByIdService(req.params.id)
+    // 🎯 Truyền thêm req.user xuống Service để phân quyền xem
+    const result = await getCourseByIdService(req.params.id, req.user)
 
     return res.status(200).json({
         status: 200,
@@ -65,7 +63,8 @@ export const getCourseById = async (req, res) => {
 export const updateCourse = async (req, res) => {
     if (!checkLecturerRole(req, res)) return
 
-    const result = await updateCourseService(req.params.id, req.body)
+    // 🎯 Chặn: Giảng viên chỉ sửa được môn của mình (Truyền thêm user)
+    const result = await updateCourseService(req.params.id, req.body, req.user)
 
     return res.status(200).json({
         status: 200,
@@ -76,9 +75,10 @@ export const updateCourse = async (req, res) => {
 }
 
 export const deleteCourse = async (req, res) => {
-    //if (!checkLecturerRole(req, res)) return
+    if (!checkLecturerRole(req, res)) return
 
-    await deleteCourseService(req.params.id)
+    // 🎯 Chặn: Giảng viên chỉ xóa được môn của mình (Truyền thêm user)
+    await deleteCourseService(req.params.id, req.user)
 
     return res.status(200).json({
         status: 200,
