@@ -4,6 +4,7 @@ import Assignment from '../../models/assignment'
 import CourseStudent from '../../models/course-student'
 import {abort} from '@/utils/helpers'
 import {OPENAI_API_KEY} from '@/configs'
+import Course from '../../models/course'
 
 // Hàm helper parse PDF - lazy import để tránh lỗi DOMMatrix lúc startup
 function extractPdfText(buffer) {
@@ -29,6 +30,27 @@ function extractPdfText(buffer) {
 
         parser.parseBuffer(buffer)
     })
+}
+
+async function getSubmissionAndVerifyLecturer(submissionId, lecturerId) {
+    const submission = await Submission.findById(submissionId)
+        .populate('assignment', 'title description dueDate maxScore fileUrl courseId')
+        .populate('student', 'fullName email userCode')
+
+    if (!submission) {
+        abort(404, 'Bài nộp không tồn tại')
+    }
+
+    const course = await Course.findById(submission.assignment.courseId).lean()
+    if (!course) {
+        abort(404, 'Khóa học của bài tập này đã bị xóa')
+    }
+
+    if (course.lecturerId.toString() !== lecturerId.toString()) {
+        abort(403, 'Bạn không phải giảng viên của khóa học này')
+    }
+
+    return submission
 }
 
 class SubmissionService {
@@ -71,23 +93,31 @@ class SubmissionService {
         }
     }
 
-    async getSubmissionsByAssignment({assignmentId}) {
-        const submissions = await Submission.find({assignment: assignmentId})
-            .populate('student', 'fullName email userCode')
-            .sort({createdAt: -1})
-
-        return submissions
-    }
-
-    async getSubmissionDetail({submissionId}) {
-        const submission = await Submission.findById(submissionId)
-            .populate('student', 'fullName email userCode')
-            .populate('assignment', 'title description dueDate')
-
-        if (!submission) {
-            abort(404, 'Bài nộp không tồn tại')
+    async getSubmissionsByAssignment({assignmentId, lecturerId}) {
+        // 1. Kiểm tra assignment tồn tại
+        const assignment = await Assignment.findById(assignmentId).lean()
+        if (!assignment) {
+            abort(404, 'Bài tập không tồn tại')
         }
 
+        // 2. Kiểm tra course còn tồn tại không
+        const course = await Course.findById(assignment.courseId).lean()
+        if (!course) {
+            abort(404, 'Khóa học của bài tập này đã bị xóa')
+        }
+
+        // 3. Kiểm tra giảng viên có phải chủ khóa học không
+        if (course.lecturerId.toString() !== lecturerId.toString()) {
+            abort(403, 'Bạn không phải giảng viên của khóa học này')
+        }
+
+        return Submission.find({assignment: assignmentId})
+            .populate('student', 'fullName email userCode')
+            .sort({createdAt: -1})
+    }
+
+    async getSubmissionDetail({submissionId, lecturerId}) {
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
         return submission
     }
 
@@ -99,10 +129,8 @@ class SubmissionService {
         return submissions
     }
 
-    async gradeSubmissionAI({submissionId}) {
-        const submission = await Submission.findById(submissionId)
-            .populate('assignment', 'title description maxScore')
-            .populate('student', 'fullName email userCode')
+    async gradeSubmissionAI({submissionId, lecturerId}) {
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
 
         if (!submission) {
             abort(404, 'Bài nộp không tồn tại')

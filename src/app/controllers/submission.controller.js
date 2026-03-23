@@ -34,9 +34,11 @@ class SubmissionController {
     async getSubmissionsByAssignment(req, res, next) {
         try {
             const assignmentId = req.params.id
+            const lecturerId = req.user.id 
 
             const result = await submissionService.getSubmissionsByAssignment({
                 assignmentId,
+                lecturerId,
             })
 
             res.json({
@@ -52,9 +54,11 @@ class SubmissionController {
     async getSubmissionDetail(req, res, next) {
         try {
             const {id} = req.params
+            const lecturerId = req.user.id 
 
             const result = await submissionService.getSubmissionDetail({
                 submissionId: id,
+                lecturerId,  
             })
 
             res.json({
@@ -88,9 +92,11 @@ class SubmissionController {
     async gradeSubmissionAI(req, res, next) {
         try {
             const {id} = req.params
+            const lecturerId = req.user.id
 
             const result = await submissionService.gradeSubmissionAI({
                 submissionId: id,
+                lecturerId, 
             })
 
             res.json({
