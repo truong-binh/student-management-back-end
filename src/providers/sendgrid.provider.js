@@ -1,13 +1,15 @@
-import sgMail from '@sendgrid/mail'
-import { SENDGRID_API_KEY } from '@/configs'
+// src/providers/sendgrid.provider.js
+const { BrevoClient } = require('@getbrevo/brevo')
 
-sgMail.setApiKey(SENDGRID_API_KEY)
+const client = new BrevoClient({
+    apiKey: process.env.BREVO_API_KEY,
+})
 
-export const sendWithSendGrid = async ({ to, subject, html, from }) => {
-    await sgMail.send({
-        to,
-        from,
+export const sendWithSendGrid = async ({ to, subject, html }) => {
+    await client.transactionalEmails.sendTransacEmail({
         subject,
-        html,
+        htmlContent: html,
+        sender: { email: process.env.MAIL_FROM_ADDRESS },
+        to: [{ email: to }],
     })
 }

@@ -1484,7 +1484,249 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                     404: { description: 'Không tìm thấy bài tập' }
                 }
             }
-        }
+        },
+        
+        '/api/attendance/{courseId}/import': {
+            post: {
+                tags: ['Attendance'],
+                summary: 'Import điểm danh từ file Excel (Giảng viên)',
+                description: `
+Chỉ **LECTURER** là chủ lớp mới được phép.
+ 
+**Định dạng file Excel hợp lệ:**
+- Row 1–3: Tiêu đề, tên lớp, dòng trống (bỏ qua)
+- Row 4: Header — cột 11 trở đi là ngày buổi học (dd/mm)
+- Row 5: Giờ học (bỏ qua)  
+- Row 6+: Dữ liệu sinh viên
+ 
+**Mã điểm danh:**
+| Mã | Ý nghĩa |
+|----|---------|
+| CM | Có mặt (PRESENT) |
+| P  | Vắng có phép (EXCUSED) |
+| KP | Vắng không phép (ABSENT) |
+| MS | Đến muộn/Về sớm (LATE) |
+| CDD / null | Chưa điểm danh — bỏ qua |
+ 
+Import lại cùng tuần sẽ **upsert** (không tạo duplicate).
+            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                required: ['file'],
+                                properties: {
+                                    file: {
+                                        type: 'string',
+                                        format: 'binary',
+                                        description: 'File Excel điểm danh (.xlsx hoặc .xls), tối đa 10MB'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Import thành công — trả về báo cáo chi tiết',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Import hoàn tất: 45 mới, 3 cập nhật, 2 lỗi',
+                                    data: {
+                                        total: 48,
+                                        created: 45,
+                                        updated: 3,
+                                        errors: [
+                                            'Mã SV "B23DCCC999" không thuộc lớp học phần này — bỏ qua',
+                                            'Mã SV "B23DCCC012" tuần 3: mã trạng thái "XX" không hợp lệ — bỏ qua'
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    400: {
+                        description: 'File không hợp lệ hoặc thiếu dữ liệu',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 400,
+                                    success: false,
+                                    message: 'Chỉ chấp nhận file Excel (.xlsx, .xls)'
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: {
+                        description: 'Không phải giảng viên chủ lớp',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 403,
+                                    success: false,
+                                    message: 'Chỉ giảng viên tạo khóa học mới có quyền import điểm danh'
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/attendance/{courseId}': {
+            get: {
+                tags: ['Attendance'],
+                summary: 'Xem điểm danh theo lớp (GV hoặc SV)',
+                description: `
+**Giảng viên:** phải là chủ lớp, xem toàn bộ điểm danh của tất cả sinh viên.  
+**Sinh viên:** phải thuộc lớp, xem điểm danh của tất cả sinh viên (không lọc theo cá nhân — dùng /me cho thông tin cá nhân).  
+Có thể filter theo tuần qua query param \`week\`.
+            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    },
+                    {
+                        name: 'week',
+                        in: 'query',
+                        required: false,
+                        schema: { type: 'integer', minimum: 1, maximum: 20 },
+                        description: 'Lọc theo tuần (1–20). Không truyền = lấy tất cả các tuần.'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Danh sách bản ghi điểm danh',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy danh sách điểm danh thành công',
+                                    data: [
+                                        {
+                                            _id: '66f1c0abc123...',
+                                            course: '66f1bf...',
+                                            student: {
+                                                _id: '65f2...',
+                                                userCode: 'B23DCCC007',
+                                                fullName: 'Mai Đức Anh',
+                                                className: 'D23CCPM01',
+                                                email: 'b23dccc007@stu.ptit.edu.vn'
+                                            },
+                                            status: 'PRESENT',
+                                            weekNumber: 1,
+                                            recordedAt: '2026-03-01T10:00:00.000Z'
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/attendance/{courseId}/me': {
+            get: {
+                tags: ['Attendance'],
+                summary: 'Xem điểm danh cá nhân (Sinh viên)',
+                description: `
+Chỉ **STUDENT** thuộc lớp mới được phép.  
+Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nhập trong lớp đó, kèm thống kê tổng hợp.
+            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Lịch sử điểm danh cá nhân + thống kê',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy điểm danh cá nhân thành công',
+                                    data: {
+                                        summary: {
+                                            total: 10,
+                                            present: 8,
+                                            excused: 1,
+                                            absent: 1,
+                                            late: 0
+                                        },
+                                        records: [
+                                            {
+                                                _id: '66f1c0...',
+                                                course: '66f1bf...',
+                                                student: '65f2...',
+                                                status: 'PRESENT',
+                                                weekNumber: 1,
+                                                recordedAt: '2026-03-01T10:00:00.000Z'
+                                            },
+                                            {
+                                                _id: '66f1c1...',
+                                                course: '66f1bf...',
+                                                student: '65f2...',
+                                                status: 'ABSENT',
+                                                weekNumber: 2,
+                                                recordedAt: '2026-03-08T10:00:00.000Z'
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: {
+                        description: 'Không phải sinh viên hoặc không thuộc lớp',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 403,
+                                    success: false,
+                                    message: 'Bạn chưa được thêm vào lớp học này'
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
     },
 }
 
