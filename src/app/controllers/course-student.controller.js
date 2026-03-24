@@ -116,8 +116,9 @@ export const importStudents = async (req, res) => {
 
     const { courseId } = req.params
     const { studentIds } = req.body
+    const lecturerId = req.user?.id
 
-    const result = await importStudentsService(courseId, studentIds)
+    const result = await importStudentsService(courseId, studentIds, lecturerId)
 
     return res.status(200).json({
         status: 200,
@@ -158,7 +159,8 @@ export const importStudentsFromExcel = async (req, res) => {
     }
 
     try {
-        const result = await importStudentsFromExcelService(courseId, req.file.buffer)
+        const lecturerId = req.user?.id
+        const result = await importStudentsFromExcelService(courseId, req.file.buffer, lecturerId)
 
         return res.status(200).json({
             status: 200,

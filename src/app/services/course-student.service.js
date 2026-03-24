@@ -53,7 +53,12 @@ export const addStudentToCourseService = async (courseId, studentId, lecturerId)
         abort(404, 'Không tìm thấy sinh viên')
     }
 
-    // 4. Kiểm tra sinh viên đã tồn tại trong lớp
+    // 4. Kiểm tra người được thêm phải là sinh viên (role = STUDENT)
+    if (student.role?.toUpperCase() !== 'STUDENT') {
+        abort(400, 'Chỉ có thể thêm sinh viên vào lớp, không thể thêm giảng viên')
+    }
+
+    // 5. Kiểm tra sinh viên đã tồn tại trong lớp
     const existingEnrollment = await CourseStudent.findOne({
         course: courseId,
         student: studentId
@@ -63,14 +68,14 @@ export const addStudentToCourseService = async (courseId, studentId, lecturerId)
         abort(409, 'Sinh viên đã được thêm vào lớp học phần này')
     }
 
-    // 5. Thêm sinh viên vào lớp
+    // 6. Thêm sinh viên vào lớp
     const courseStudent = await CourseStudent.create({
         course: courseId,
         student: studentId,
         joinedAt: new Date()
     })
 
-    // 6. Populate thông tin sinh viên và convert to plain object
+    // 7. Populate thông tin sinh viên và convert to plain object
     await courseStudent.populate('student', 'userCode email fullName className birthDate')
     const result = courseStudent.toObject()
 
@@ -204,10 +209,11 @@ export const getCourseStudentsService = async (courseId, userId, userRole, query
 /**
  * Import danh sách sinh viên từ file hoặc request body
  * @param {string} courseId - ID khóa học
- * @param {Array} studentIds - Mảng ID sinh viên
+ * @param {Array} userCodes - Mảng mã người dùng (userCode) sinh viên
+ * @param {string} lecturerId - ID giảng viên (lấy từ token)
  * @returns {Object} Kết quả import (thành công, thất bại)
  */
-export const importStudentsService = async (courseId, studentIds) => {
+export const importStudentsService = async (courseId, userCodes, lecturerId) => {
     validateObjectId(courseId)
 
     // 1. Kiểm tra khóa học tồn tại
@@ -216,27 +222,51 @@ export const importStudentsService = async (courseId, studentIds) => {
         abort(404, 'Không tìm thấy khóa học')
     }
 
-    // 2. Kiểm tra mảng studentIds hợp lệ
-    if (!Array.isArray(studentIds) || studentIds.length === 0) {
-        abort(400, 'Danh sách sinh viên phải là một mảng không rỗng')
+    // 2. Kiểm tra giảng viên của lớp (nếu có lecturerId trong course)
+    if (course.lecturerId && course.lecturerId.toString() !== lecturerId) {
+        abort(403, 'Bạn không phải giảng viên của lớp này')
     }
 
-    // 3. Xác thực tất cả ID trước khi xử lý
-    const invalidIds = studentIds.filter(id => !mongoose.Types.ObjectId.isValid(id))
-    if (invalidIds.length > 0) {
-        abort(400, `Các ID sinh viên không hợp lệ: ${invalidIds.join(', ')}`)
+    // 3. Kiểm tra mảng userCodes hợp lệ
+    if (!Array.isArray(userCodes) || userCodes.length === 0) {
+        abort(400, 'Danh sách mã người dùng phải là một mảng không rỗng')
     }
 
-    // 4. Kiểm tra tất cả sinh viên tồn tại
+    // 4. Normalize userCodes (trim, uppercase)
+    const normalizedCodes = userCodes.map(code => 
+        code?.toString().trim().toUpperCase()
+    ).filter(Boolean)
+
+    if (normalizedCodes.length === 0) {
+        abort(400, 'Danh sách mã người dùng không hợp lệ')
+    }
+
+    // 5. Tìm sinh viên theo userCode
     const students = await User.find({
-        _id: { $in: studentIds }
+        userCode: { $in: normalizedCodes }
     }).lean()
 
-    if (students.length !== studentIds.length) {
-        abort(400, 'Một số sinh viên không tồn tại trong hệ thống')
+    if (students.length === 0) {
+        abort(400, `Không tìm thấy sinh viên nào có mã: ${normalizedCodes.join(', ')}`)
     }
 
-    // 5. Lấy danh sách sinh viên đã có trong lớp
+    // 6. Kiểm tra tất cả sinh viên tồn tại
+    const foundCodes = students.map(s => s.userCode)
+    const notFoundCodes = normalizedCodes.filter(code => !foundCodes.includes(code))
+    
+    if (notFoundCodes.length > 0) {
+        abort(400, `Không tìm thấy sinh viên có mã: ${notFoundCodes.join(', ')}`)
+    }
+
+    // 7. Kiểm tra tất cả người được thêm phải có role STUDENT
+    const nonStudents = students.filter(u => u.role?.toUpperCase() !== 'STUDENT')
+    if (nonStudents.length > 0) {
+        const nonStudentNames = nonStudents.map(u => `${u.userCode}(${u.role})`).join(', ')
+        abort(400, `Chỉ có thể thêm sinh viên vào lớp. Những người sau không phải sinh viên: ${nonStudentNames}`)
+    }
+
+    // 8. Lấy danh sách sinh viên đã có trong lớp
+    const studentIds = students.map(s => s._id)
     const existingEnrollments = await CourseStudent.find({
         course: courseId,
         student: { $in: studentIds }
@@ -245,7 +275,7 @@ export const importStudentsService = async (courseId, studentIds) => {
     const existingStudentIds = existingEnrollments.map(e => e.student.toString())
     const newStudentIds = studentIds.filter(id => !existingStudentIds.includes(id.toString()))
 
-    // 6. Thêm sinh viên mới vào lớp
+    // 9. Thêm sinh viên mới vào lớp
     let importedCount = 0
     const skippedCount = existingStudentIds.length
     const errors = []
@@ -267,7 +297,8 @@ export const importStudentsService = async (courseId, studentIds) => {
 
     return {
         success: true,
-        totalRequested: studentIds.length,
+        totalRequested: userCodes.length,
+        totalFound: students.length,
         importedCount,
         skippedCount,
         errors
@@ -283,9 +314,10 @@ export const importStudentsService = async (courseId, studentIds) => {
  * Hỗ trợ cột: Mã người học, Họ đệm, Tên, Ngày sinh, Lớp hành chính
  * @param {string} courseId - ID khóa học
  * @param {Buffer} fileBuffer - Buffer của file Excel
+ * @param {string} lecturerId - ID giảng viên (lấy từ token)
  * @returns {Object} Kết quả import
  */
-export const importStudentsFromExcelService = async (courseId, fileBuffer) => {
+export const importStudentsFromExcelService = async (courseId, fileBuffer, lecturerId) => {
     validateObjectId(courseId)
 
     // 1. Kiểm tra khóa học tồn tại
@@ -294,7 +326,12 @@ export const importStudentsFromExcelService = async (courseId, fileBuffer) => {
         abort(404, 'Không tìm thấy khóa học')
     }
 
-    // 2. Đọc dữ liệu từ Excel
+    // 2. Kiểm tra giảng viên của lớp (nếu có lecturerId trong course)
+    if (course.lecturerId && course.lecturerId.toString() !== lecturerId) {
+        abort(403, 'Bạn không phải giảng viên của lớp này')
+    }
+
+    // 3. Đọc dữ liệu từ Excel
     let excelData
     try {
         excelData = readExcelFile(fileBuffer)
@@ -326,15 +363,28 @@ export const importStudentsFromExcelService = async (courseId, fileBuffer) => {
     // 5. Lọc sinh viên có tồn tại
     const validStudentIds = []
     const notFoundUsers = []
+    const nonStudentUsers = []
 
     excelData.forEach((row, index) => {
         const userCode = (row['Mã người học'] || row.userCode)?.toString().trim().toUpperCase()
         if (studentMap[userCode]) {
-            validStudentIds.push(studentMap[userCode])
+            const foundUser = students.find(u => u.userCode === userCode)
+            
+            // Kiểm tra xem có phải sinh viên không
+            if (foundUser.role?.toUpperCase() !== 'STUDENT') {
+                nonStudentUsers.push(`Dòng ${index + 2}: ${userCode}(${foundUser.role})`)
+            } else {
+                validStudentIds.push(studentMap[userCode])
+            }
         } else {
             notFoundUsers.push(`Dòng ${index + 2}: ${userCode}`)
         }
     })
+
+    // Kiểm tra có giảng viên/người không phải sinh viên không
+    if (nonStudentUsers.length > 0) {
+        abort(400, `Chỉ có thể import sinh viên. Những người sau không phải sinh viên: ${nonStudentUsers.join(', ')}`)
+    }
 
     if (validStudentIds.length === 0) {
         abort(400, `Không tìm thấy sinh viên nào: ${notFoundUsers.join(', ')}`)
