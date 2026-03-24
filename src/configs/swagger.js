@@ -768,7 +768,7 @@ const swaggerSpec = {
             post: {
                 tags: ['Course'],
                 summary: 'Thêm một sinh viên vào lớp học phần',
-                description: 'Chỉ LECTURER mới được phép. Thêm một sinh viên cụ thể vào khóa học.',
+                description: 'Chỉ LECTURER mới được phép. Thêm một sinh viên cụ thể vào khóa học bằng mã sinh viên (userCode).',
                 security: [{ BearerAuth: [] }],
                 parameters: [
                     {
@@ -785,9 +785,9 @@ const swaggerSpec = {
                         'application/json': {
                             schema: {
                                 type: 'object',
-                                required: ['studentId'],
+                                required: ['userCode'],
                                 properties: {
-                                    studentId: { type: 'string', example: '65f2dccn001', description: 'ID của sinh viên (MongoDB ObjectId)' }
+                                    userCode: { type: 'string', example: 'B21DCCN001', description: 'Mã sinh viên (userCode)' }
                                 }
                             }
                         }
@@ -876,7 +876,7 @@ const swaggerSpec = {
             post: {
                 tags: ['Course'],
                 summary: 'Import danh sách sinh viên vào lớp học phần',
-                description: 'Chỉ LECTURER mới được phép. Import nhiều sinh viên cùng lúc từ danh sách ID.',
+                description: 'Chỉ LECTURER mới được phép. Import nhiều sinh viên cùng lúc từ danh sách mã sinh viên (userCode).',
                 security: [{ BearerAuth: [] }],
                 parameters: [
                     {
@@ -893,13 +893,13 @@ const swaggerSpec = {
                         'application/json': {
                             schema: {
                                 type: 'object',
-                                required: ['studentIds'],
+                                required: ['userCodes'],
                                 properties: {
-                                    studentIds: {
+                                    userCodes: {
                                         type: 'array',
                                         items: { type: 'string' },
-                                        example: ['65f2dccn001', '65f2dccn002', '65f2dccn003'],
-                                        description: 'Mảng ID của các sinh viên (MongoDB ObjectIds)'
+                                        example: ['B21DCCN001', 'B21DCCN002', 'B21DCCN003'],
+                                        description: 'Mảng mã sinh viên (userCode)'
                                     }
                                 }
                             }
@@ -917,9 +917,10 @@ const swaggerSpec = {
                                     message: 'Import danh sách sinh viên thành công',
                                     data: {
                                         success: true,
-                                        totalRequested: 3,
+                                        totalFound: 3,
                                         importedCount: 2,
                                         skippedCount: 1,
+                                        notFoundUsers: [],
                                         errors: []
                                     }
                                 }
@@ -938,7 +939,7 @@ const swaggerSpec = {
             post: {
                 tags: ['Course'],
                 summary: 'Import sinh viên từ file Excel',
-                description: 'Chỉ LECTURER được phép. Upload file Excel để import danh sách sinh viên.',
+                description: 'Chỉ LECTURER được phép. Upload file Excel để import danh sách sinh viên. Tự động bỏ qua giảng viên và người không phải sinh viên.',
                 security: [{ BearerAuth: [] }],
                 parameters: [
                     {
@@ -960,7 +961,7 @@ const swaggerSpec = {
                                     file: {
                                         type: 'string',
                                         format: 'binary',
-                                        description: 'File Excel (.xlsx, .xls) với cột "userCode" bắt buộc'
+                                        description: 'File Excel (.xlsx, .xls) với cột "Mã người học" (userCode) bắt buộc'
                                     }
                                 }
                             }
@@ -978,11 +979,12 @@ const swaggerSpec = {
                                     message: 'Import sinh viên từ Excel thành công',
                                     data: {
                                         success: true,
-                                        totalInFile: 30,
-                                        totalFound: 28,
-                                        importedCount: 25,
-                                        skippedCount: 3,
-                                        notFoundUsers: ['B21DCCN999'],
+                                        totalInFile: 37,
+                                        totalFound: 34,
+                                        importedCount: 28,
+                                        skippedCount: 6,
+                                        notFoundUsers: ['Dòng 5: B21INVALID'],
+                                        nonStudentUsers: ['Dòng 4: B23DCCC019(LECTURER)', 'Dòng 11: B23DCCC031(LECTURER)'],
                                         errors: []
                                     }
                                 }
