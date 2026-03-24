@@ -381,13 +381,9 @@ export const importStudentsFromExcelService = async (courseId, fileBuffer, lectu
         }
     })
 
-    // Kiểm tra có giảng viên/người không phải sinh viên không
-    if (nonStudentUsers.length > 0) {
-        abort(400, `Chỉ có thể import sinh viên. Những người sau không phải sinh viên: ${nonStudentUsers.join(', ')}`)
-    }
-
+    // Nếu không tìm thấy sinh viên hợp lệ nào
     if (validStudentIds.length === 0) {
-        abort(400, `Không tìm thấy sinh viên nào: ${notFoundUsers.join(', ')}`)
+        abort(400, `Không tìm thấy sinh viên nào hợp lệ: ${notFoundUsers.join(', ')}`)
     }
 
     // 6. Lấy danh sách sinh viên đã có trong lớp
