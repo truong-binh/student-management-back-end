@@ -303,6 +303,113 @@ class SubmissionService {
 
         return notSubmitted
     }
-}
 
+    // ==========================================
+    // LUỒNG SUBMISSION FEEDBACK (KHIẾU NẠI ĐIỂM)
+    // ==========================================
+
+    // 1. Sinh viên gửi phản hồi (hoặc ghi đè phản hồi cũ)
+    async submitFeedback({ submissionId, studentId, content }) {
+        if (!content || content.trim().length === 0) {
+            abort(400, 'Nội dung phản hồi không được để trống')
+        }
+        if (content.trim().length > 1000) {
+            abort(400, 'Nội dung phản hồi không được vượt quá 1000 ký tự')
+        }
+
+        const submission = await Submission.findById(submissionId)
+        if (!submission) abort(404, 'Bài nộp không tồn tại')
+
+        if (submission.student.toString() !== studentId.toString()) {
+            abort(403, 'Bạn chỉ được phản hồi cho bài nộp của chính mình')
+        }
+
+        if (submission.status !== 'GRADED') {
+            abort(400, 'Chỉ có thể phản hồi khi bài nộp đã được chấm điểm')
+        }
+
+        // Đắp dữ liệu mới vào
+        submission.studentFeedback = {
+            content: content.trim(),
+            submittedAt: new Date()
+        }
+        submission.feedbackStatus = 'PENDING'
+        
+        await submission.save()
+        return submission
+    }
+
+    // 2. Sinh viên thu hồi phản hồi (Xóa sạch dấu vết)
+    async revokeFeedback({ submissionId, studentId }) {
+        const submission = await Submission.findById(submissionId)
+        if (!submission) abort(404, 'Bài nộp không tồn tại')
+
+        if (submission.student.toString() !== studentId.toString()) {
+            abort(403, 'Bạn chỉ được thu hồi phản hồi của chính mình')
+        }
+
+        if (submission.feedbackStatus === 'RESOLVED') {
+            abort(400, 'Giảng viên đã trả lời, không thể thu hồi phản hồi này nữa')
+        }
+
+        // Xóa sạch dấu vết (Dùng $unset hoặc gán undefined)
+        submission.studentFeedback = null
+        submission.feedbackStatus = 'NONE'
+
+        await submission.save()
+        return submission
+    }
+
+    // 3. Giảng viên trả lời phản hồi
+    async replyFeedback({ submissionId, lecturerId, content }) {
+        if (!content || content.trim().length === 0) {
+            abort(400, 'Nội dung trả lời không được để trống')
+        }
+        if (content.trim().length > 1000) {
+            abort(400, 'Nội dung trả lời không được vượt quá 1000 ký tự')
+        }
+
+        // Dùng lại hàm helper cực xịn đã có sẵn
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+
+        if (submission.feedbackStatus === 'NONE') {
+            abort(400, 'Sinh viên chưa gửi phản hồi cho bài nộp này')
+        }
+
+        submission.lecturerReply = {
+            content: content.trim(),
+            repliedAt: new Date()
+        }
+        submission.feedbackStatus = 'RESOLVED'
+
+        await submission.save()
+        return submission
+    }
+
+    // 4. Giảng viên xem danh sách các bài đang bị "kiện cáo"
+    async getFeedbacksByAssignment({ assignmentId, lecturerId }) {
+        // Xác thực quyền giảng viên giống như hàm getSubmissionsByAssignment
+        const assignment = await Assignment.findById(assignmentId).lean()
+        if (!assignment) {
+            abort(404, 'Bài tập không tồn tại')
+        }
+
+        const course = await Course.findById(assignment.courseId).lean()
+        if (!course) {
+            abort(404, 'Khóa học của bài tập này đã bị xóa')
+        }
+
+        if (course.lecturerId.toString() !== lecturerId.toString()) {
+            abort(403, 'Bạn không phải giảng viên của khóa học này')
+        }
+
+        // Lấy danh sách các bài có phản hồi (Khác NONE)
+        const feedbacks = await Submission.find({ 
+            assignment: assignmentId,
+            feedbackStatus: { $ne: 'NONE' }
+        }).populate('student', 'fullName email userCode').sort({ feedbackStatus: 1, 'studentFeedback.submittedAt': -1 })
+
+        return feedbacks
+    }
+}
 export default new SubmissionService()

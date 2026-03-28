@@ -1344,6 +1344,121 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
             },
         },
 
+        '/api/submissions/{id}/feedback': {
+            post: {
+                tags: ['Submission'],
+                summary: 'Sinh viên gửi khiếu nại/phản hồi điểm',
+                description: 'Chỉ STUDENT được phép. Bài nộp phải ở trạng thái GRADED.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['content'],
+                                properties: {
+                                    content: { type: 'string', example: 'Thưa thầy, bài em code chạy đúng hết test case, nhờ thầy xem lại giúp em ạ.' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Gửi phản hồi thành công (Chuyển sang PENDING)' },
+                    400: { description: 'Lỗi validate hoặc bài chưa chấm điểm' },
+                    403: { description: 'Không phải bài nộp của mình' }
+                }
+            },
+            delete: {
+                tags: ['Submission'],
+                summary: 'Sinh viên THU HỒI khiếu nại',
+                description: 'Chỉ thu hồi được khi giảng viên chưa trả lời (Trạng thái PENDING).',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                responses: {
+                    200: { description: 'Thu hồi thành công (Reset về NONE)' },
+                    400: { description: 'Giảng viên đã trả lời, không thể thu hồi' }
+                }
+            }
+        },
+
+        '/api/submissions/{id}/reply': {
+            post: {
+                tags: ['Submission'],
+                summary: 'Giảng viên trả lời phản hồi',
+                description: 'Chỉ LECTURER chủ khóa học được phép thao tác.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['content'],
+                                properties: {
+                                    content: { type: 'string', example: 'Thầy đã xem lại, lỗi do file PDF hiển thị sai. Đã update điểm cho em.' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Trả lời thành công (Chuyển sang RESOLVED)' },
+                    400: { description: 'Sinh viên chưa gửi phản hồi' },
+                    403: { description: 'Không phải giảng viên của lớp này' }
+                }
+            }
+        },
+
+        '/api/assignments/{id}/feedbacks': {
+            get: {
+                tags: ['Submission'],
+                summary: 'Danh sách bài nộp có phản hồi (Giảng viên)',
+                description: 'Lọc ra các bài nộp đang có phản hồi (PENDING hoặc RESOLVED) của một Assignment.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của Assignment',
+                    },
+                ],
+                responses: {
+                    200: { description: 'Lấy danh sách thành công (PENDING nổi lên trên)' },
+                    403: { description: 'Không phải giảng viên của lớp này' }
+                }
+            }
+        },
+
         // ==========================================
         // ASSIGNMENT APIs
         // ==========================================

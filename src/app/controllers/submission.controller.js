@@ -122,6 +122,91 @@ class SubmissionController {
             next(error)
         }
     }
+
+    ///xử lý feedback
+    async submitFeedback(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const studentId = req.user.id
+            const { content } = req.body
+
+            const result = await submissionService.submitFeedback({
+                submissionId,
+                studentId,
+                content
+            })
+
+            res.json({
+                success: true,
+                message: 'Gửi phản hồi thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async revokeFeedback(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const studentId = req.user.id
+
+            const result = await submissionService.revokeFeedback({
+                submissionId,
+                studentId
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã thu hồi phản hồi thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async replyFeedback(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const lecturerId = req.user.id
+            const { content } = req.body
+
+            const result = await submissionService.replyFeedback({
+                submissionId,
+                lecturerId,
+                content
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã trả lời phản hồi của sinh viên',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async getFeedbacksByAssignment(req, res, next) {
+        try {
+            const assignmentId = req.params.id
+            const lecturerId = req.user.id 
+
+            const result = await submissionService.getFeedbacksByAssignment({
+                assignmentId,
+                lecturerId
+            })
+
+            res.json({
+                success: true,
+                message: 'Lấy danh sách phản hồi thành công',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
 }
 
 export default new SubmissionController()

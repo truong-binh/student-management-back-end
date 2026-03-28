@@ -35,7 +35,25 @@ const SubmissionSchema = new mongoose.Schema({
         type: String,
         default: null
     },   
-    gradedAt: Date
+    gradedAt: Date,
+
+    ///học sinh phản hồi
+
+    studentFeedback: {
+        content: { type: String, trim: true, maxlength: 1000 },
+        submittedAt: { type: Date }
+    },
+    lecturerReply: {
+        content: { type: String, trim: true, maxlength: 1000 },
+        repliedAt: { type: Date }
+    },
+    feedbackStatus: {
+        type: String,
+        enum: ['NONE', 'PENDING', 'RESOLVED'],
+        default: 'NONE'
+    }
+
+
 }, { timestamps: true })
 
 SubmissionSchema.index({ assignment: 1, student: 1 }, { unique: true })
