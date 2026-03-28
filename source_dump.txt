@@ -399,7 +399,100 @@ export const deleteAssignment = async (req, res) => {
 
 ### src\app\controllers\attendance.controller.js
 ```js
+import {
+    importAttendanceService,
+    getAttendanceByCourseService,
+    getMyAttendanceService
+} from '../services/attendance.service'
 
+const EXCEL_MIMES = [
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel',
+]
+
+/**
+ * POST /api/attendance/:courseId/import
+ * Chỉ LECTURER — upload file Excel điểm danh
+ */
+export const importAttendance = async (req, res) => {
+    const role = req.user?.role?.toUpperCase()
+    if (role !== 'LECTURER') {
+        return res.status(403).json({
+            success: false,
+            message: 'Chỉ giảng viên mới có quyền import điểm danh'
+        })
+    }
+
+    if (!req.file) {
+        return res.status(400).json({
+            success: false,
+            message: 'Vui lòng tải lên file Excel điểm danh'
+        })
+    }
+
+    if (!EXCEL_MIMES.includes(req.file.mimetype)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Chỉ chấp nhận file Excel (.xlsx, .xls)'
+        })
+    }
+
+    const { courseId } = req.params
+    const lecturerId = req.user.id || req.user._id
+
+    const result = await importAttendanceService(courseId, lecturerId, req.file.buffer)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: `Import hoàn tất: ${result.created} mới, ${result.updated} cập nhật, ${result.errors.length} lỗi`,
+        data: result
+    })
+}
+
+/**
+ * GET /api/attendance/:courseId?week=N
+ * LECTURER (chủ lớp) hoặc STUDENT (thuộc lớp)
+ */
+export const getAttendanceByCourse = async (req, res) => {
+    const { courseId } = req.params
+    const { week } = req.query
+
+    const result = await getAttendanceByCourseService(courseId, week, req.user)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Lấy danh sách điểm danh thành công',
+        data: result
+    })
+}
+
+/**
+ * GET /api/attendance/:courseId/me
+ * Chỉ STUDENT — xem lịch sử điểm danh của bản thân trong lớp
+ */
+export const getMyAttendance = async (req, res) => {
+    const role = req.user?.role?.toUpperCase()
+    if (role !== 'STUDENT') {
+        return res.status(403).json({
+            success: false,
+            message: 'Chỉ sinh viên mới có quyền xem điểm danh cá nhân'
+        })
+    }
+
+    const { courseId } = req.params
+    const studentId = req.user.id || req.user._id
+
+    const result = await getMyAttendanceService(courseId, studentId)
+
+    return res.status(200).json({
+        status: 200,
+        success: true,
+        message: 'Lấy điểm danh cá nhân thành công',
+        data: result
+    })
+}
 ```
 
 ### src\app\controllers\auth.controller.js
@@ -835,9 +928,11 @@ class SubmissionController {
     async getSubmissionDetail(req, res, next) {
         try {
             const {id} = req.params
+            const lecturerId = req.user.id 
 
             const result = await submissionService.getSubmissionDetail({
                 submissionId: id,
+                lecturerId,  
             })
 
             res.json({
@@ -871,9 +966,11 @@ class SubmissionController {
     async gradeSubmissionAI(req, res, next) {
         try {
             const {id} = req.params
+            const lecturerId = req.user.id
 
             const result = await submissionService.gradeSubmissionAI({
                 submissionId: id,
+                lecturerId, 
             })
 
             res.json({
@@ -1298,7 +1395,277 @@ export const deleteAssignmentService = async (id, lecturerId) => {
 
 ### src\app\services\attendance.service.js
 ```js
+/**
+ * attendance.service.js
+ *
+ * Cấu trúc file Excel điểm danh mẫu:
+ *   Row 1: Tiêu đề (bỏ qua)
+ *   Row 2: Tên lớp (bỏ qua)
+ *   Row 3: Dòng trống (bỏ qua)
+ *   Row 4: Header — STT | Mã người học | Họ đệm | Tên | Ngày sinh | Lớp hành chính | ... | [col11+] ngày buổi học
+ *   Row 5: Giờ học (bỏ qua)
+ *   Row 6+: Dữ liệu sinh viên
+ *
+ * Mã điểm danh trong file Excel:
+ *   CM  → PRESENT  (Có mặt)
+ *   P   → EXCUSED  (Vắng có phép)
+ *   KP  → ABSENT   (Vắng không phép)
+ *   MS  → LATE     (Đến muộn/Về sớm)
+ *   null/CDD → bỏ qua (chưa điểm danh)
+ */
 
+import xlsx from 'xlsx'
+import mongoose from 'mongoose'
+import Attendance from '@/models/attendance'
+import Course from '@/models/course'
+import CourseStudent from '@/models/course-student'
+import User from '@/models/user'
+import { abort } from '@/utils/helpers'
+
+// ─── CONSTANTS ──────────────────────────────────────────────────────────────
+
+// Cột bắt đầu chứa ngày học (0-indexed: col 10 = index 10)
+const SESSION_START_COL = 10
+
+// Map mã Excel → enum Attendance.status
+const STATUS_MAP = {
+    'CM':  'PRESENT',
+    'P':   'EXCUSED',
+    'KP':  'ABSENT',
+    'MS':  'LATE',
+}
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────
+
+const validateObjectId = (id, msg = 'Định dạng ID không hợp lệ') => {
+    if (!mongoose.Types.ObjectId.isValid(id)) abort(400, msg)
+}
+
+/**
+ * Parse buffer Excel → mảng rows (mảng mảng giá trị)
+ */
+function parseExcelBuffer(buffer) {
+    const workbook = xlsx.read(buffer, { type: 'buffer', cellDates: true })
+    const sheet = workbook.Sheets[workbook.SheetNames[0]]
+    return xlsx.utils.sheet_to_json(sheet, { header: 1, defval: null })
+}
+
+/**
+ * Từ header row (row index 3, 0-based) lấy ra danh sách ngày theo cột.
+ * Trả về: [{ colIndex, dateStr, weekNumber }]
+ * weekNumber được tính theo thứ tự xuất hiện (buổi 1 = tuần 1, buổi 2 = tuần 2...)
+ */
+function extractSessionColumns(rows) {
+    const headerRow = rows[3]  // row 4 (0-indexed = 3)
+    if (!headerRow) return []
+
+    const sessions = []
+    for (let col = SESSION_START_COL; col < headerRow.length; col++) {
+        const dateVal = headerRow[col]
+        if (dateVal) {
+            sessions.push({
+                colIndex: col,
+                dateStr: String(dateVal),
+                weekNumber: sessions.length + 1   // tuần tăng dần theo thứ tự cột
+            })
+        }
+    }
+    return sessions
+}
+
+/**
+ * Parse dữ liệu sinh viên từ các hàng (bắt đầu từ row index 5)
+ */
+function extractStudentRows(rows) {
+    // row 0-2: tiêu đề/lớp/trống | row 3: header | row 4: giờ học | row 5+: sinh viên
+    const dataRows = rows.slice(5)
+    return dataRows.filter(row => row[1]) // lọc dòng có mã sinh viên
+}
+
+// ─── SERVICE 1: Import điểm danh từ Excel ───────────────────────────────────
+
+/**
+ * @param {string} courseId
+ * @param {string} lecturerId
+ * @param {Buffer} buffer - File Excel buffer
+ * @returns {{ total, created, updated, errors[] }}
+ */
+export const importAttendanceService = async (courseId, lecturerId, buffer) => {
+    validateObjectId(courseId, 'ID Khóa học không hợp lệ')
+
+    // 1. Kiểm tra khóa học tồn tại và giảng viên là chủ lớp
+    const course = await Course.findById(courseId).lean()
+    if (!course) abort(404, 'Không tìm thấy khóa học')
+
+    if (course.lecturerId.toString() !== lecturerId.toString()) {
+        abort(403, 'Chỉ giảng viên tạo khóa học mới có quyền import điểm danh')
+    }
+
+    // 2. Parse Excel
+    let rows
+    try {
+        rows = parseExcelBuffer(buffer)
+    } catch (e) {
+        abort(400, 'File Excel không hợp lệ hoặc bị lỗi: ' + e.message)
+    }
+
+    const sessions = extractSessionColumns(rows)
+    if (sessions.length === 0) {
+        abort(400, 'Không tìm thấy cột ngày học trong file Excel')
+    }
+
+    const studentRows = extractStudentRows(rows)
+    if (studentRows.length === 0) {
+        abort(400, 'File Excel không chứa dữ liệu sinh viên')
+    }
+
+    // 3. Lấy danh sách sinh viên hợp lệ trong lớp (theo userCode)
+    const enrollments = await CourseStudent.find({ course: courseId })
+        .populate('student', 'userCode _id')
+        .lean()
+
+    const userCodeToStudentId = {}
+    for (const en of enrollments) {
+        if (en.student?.userCode) {
+            userCodeToStudentId[en.student.userCode] = en.student._id
+        }
+    }
+
+    // 4. Duyệt từng sinh viên × từng buổi
+    const report = { total: 0, created: 0, updated: 0, errors: [] }
+
+    for (const row of studentRows) {
+        const userCode = String(row[1] || '').trim()
+        if (!userCode) continue
+
+        const studentId = userCodeToStudentId[userCode]
+        if (!studentId) {
+            report.errors.push(`Mã SV "${userCode}" không thuộc lớp học phần này — bỏ qua`)
+            continue
+        }
+
+        for (const session of sessions) {
+            const rawStatus = row[session.colIndex]
+            if (rawStatus === null || rawStatus === null) continue
+
+            const statusStr = String(rawStatus).trim().toUpperCase()
+            if (statusStr === 'CDD' || statusStr === '') continue  // chưa điểm danh
+
+            const mappedStatus = STATUS_MAP[statusStr]
+            if (!mappedStatus) {
+                report.errors.push(
+                    `Mã SV "${userCode}" tuần ${session.weekNumber}: mã trạng thái "${rawStatus}" không hợp lệ — bỏ qua`
+                )
+                continue
+            }
+
+            report.total++
+
+            try {
+                const result = await Attendance.findOneAndUpdate(
+                    {
+                        course: courseId,
+                        student: studentId,
+                        weekNumber: session.weekNumber
+                    },
+                    {
+                        status: mappedStatus,
+                        sessionDate: null,  // không có ngày cụ thể trong Excel này
+                        recordedAt: new Date()
+                    },
+                    { upsert: true, new: true, rawResult: true }
+                )
+
+                if (result.lastErrorObject?.updatedExisting) {
+                    report.updated++
+                } else {
+                    report.created++
+                }
+            } catch (err) {
+                report.errors.push(
+                    `Mã SV "${userCode}" tuần ${session.weekNumber}: lỗi lưu DB — ${err.message}`
+                )
+            }
+        }
+    }
+
+    return report
+}
+
+// ─── SERVICE 2: GV / SV xem điểm danh theo lớp ─────────────────────────────
+
+/**
+ * @param {string} courseId
+ * @param {string|number|undefined} weekNumber - query param (optional)
+ * @param {object} user - req.user { id, role }
+ */
+export const getAttendanceByCourseService = async (courseId, weekNumber, user) => {
+    validateObjectId(courseId, 'ID Khóa học không hợp lệ')
+
+    const userId = user.id || user._id
+    const role = user.role?.toUpperCase()
+
+    // Kiểm tra quyền truy cập theo role
+    if (role === 'LECTURER') {
+        const course = await Course.findById(courseId).lean()
+        if (!course) abort(404, 'Không tìm thấy khóa học')
+        if (course.lecturerId.toString() !== userId.toString()) {
+            abort(403, 'Bạn không phải giảng viên của khóa học này')
+        }
+    } else if (role === 'STUDENT') {
+        const isEnrolled = await CourseStudent.exists({ course: courseId, student: userId })
+        if (!isEnrolled) abort(403, 'Bạn chưa được thêm vào lớp học này')
+    } else {
+        abort(403, 'Vai trò không hợp lệ')
+    }
+
+    // Xây dựng query
+    const filter = { course: courseId }
+    if (weekNumber) {
+        const week = parseInt(weekNumber, 10)
+        if (isNaN(week) || week < 1 || week > 20) {
+            abort(400, 'weekNumber phải là số nguyên từ 1 đến 20')
+        }
+        filter.weekNumber = week
+    }
+
+    const records = await Attendance.find(filter)
+        .populate('student', 'userCode fullName className email')
+        .sort({ weekNumber: 1, 'student.userCode': 1 })
+        .lean()
+
+    return records
+}
+
+// ─── SERVICE 3: SV xem điểm danh của bản thân ───────────────────────────────
+
+/**
+ * @param {string} courseId
+ * @param {string} studentId
+ */
+export const getMyAttendanceService = async (courseId, studentId) => {
+    validateObjectId(courseId, 'ID Khóa học không hợp lệ')
+    validateObjectId(studentId, 'ID Sinh viên không hợp lệ')
+
+    // Kiểm tra sinh viên có thuộc lớp không
+    const isEnrolled = await CourseStudent.exists({ course: courseId, student: studentId })
+    if (!isEnrolled) abort(403, 'Bạn chưa được thêm vào lớp học này')
+
+    const records = await Attendance.find({ course: courseId, student: studentId })
+        .sort({ weekNumber: 1 })
+        .lean()
+
+    // Tính thống kê nhanh
+    const summary = {
+        total: records.length,
+        present: records.filter(r => r.status === 'PRESENT').length,
+        excused: records.filter(r => r.status === 'EXCUSED').length,
+        absent:  records.filter(r => r.status === 'ABSENT').length,
+        late:    records.filter(r => r.status === 'LATE').length,
+    }
+
+    return { summary, records }
+}
 ```
 
 ### src\app\services\auth.service.js
@@ -2980,14 +3347,15 @@ assert(!_.isEmpty(MONGODB_URI), assertMsg('MONGODB_URI'))
 // =====================
 export const MAIL_ENABLED = process.env.MAIL_ENABLED === 'true'
 
-export const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || null
+// export const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || null
+// export const RESEND_API_KEY = process.env.RESEND_API_KEY || null
 export const MAIL_FROM_ADDRESS = process.env.MAIL_FROM_ADDRESS || null
 export const MAIL_FROM_NAME = process.env.MAIL_FROM_NAME || APP_NAME
 
 export const PORT = Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
-    assert(SENDGRID_API_KEY, assertMsg('SENDGRID_API_KEY'))
+    // assert(SENDGRID_API_KEY, assertMsg('SENDGRID_API_KEY'))
     assert(MAIL_FROM_ADDRESS, assertMsg('MAIL_FROM_ADDRESS'))
 }
 
@@ -4560,7 +4928,249 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                     404: { description: 'Không tìm thấy bài tập' }
                 }
             }
-        }
+        },
+        
+        '/api/attendance/{courseId}/import': {
+            post: {
+                tags: ['Attendance'],
+                summary: 'Import điểm danh từ file Excel (Giảng viên)',
+                description: `
+Chỉ **LECTURER** là chủ lớp mới được phép.
+ 
+**Định dạng file Excel hợp lệ:**
+- Row 1–3: Tiêu đề, tên lớp, dòng trống (bỏ qua)
+- Row 4: Header — cột 11 trở đi là ngày buổi học (dd/mm)
+- Row 5: Giờ học (bỏ qua)  
+- Row 6+: Dữ liệu sinh viên
+ 
+**Mã điểm danh:**
+| Mã | Ý nghĩa |
+|----|---------|
+| CM | Có mặt (PRESENT) |
+| P  | Vắng có phép (EXCUSED) |
+| KP | Vắng không phép (ABSENT) |
+| MS | Đến muộn/Về sớm (LATE) |
+| CDD / null | Chưa điểm danh — bỏ qua |
+ 
+Import lại cùng tuần sẽ **upsert** (không tạo duplicate).
+            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                required: ['file'],
+                                properties: {
+                                    file: {
+                                        type: 'string',
+                                        format: 'binary',
+                                        description: 'File Excel điểm danh (.xlsx hoặc .xls), tối đa 10MB'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: {
+                        description: 'Import thành công — trả về báo cáo chi tiết',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Import hoàn tất: 45 mới, 3 cập nhật, 2 lỗi',
+                                    data: {
+                                        total: 48,
+                                        created: 45,
+                                        updated: 3,
+                                        errors: [
+                                            'Mã SV "B23DCCC999" không thuộc lớp học phần này — bỏ qua',
+                                            'Mã SV "B23DCCC012" tuần 3: mã trạng thái "XX" không hợp lệ — bỏ qua'
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    400: {
+                        description: 'File không hợp lệ hoặc thiếu dữ liệu',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 400,
+                                    success: false,
+                                    message: 'Chỉ chấp nhận file Excel (.xlsx, .xls)'
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: {
+                        description: 'Không phải giảng viên chủ lớp',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 403,
+                                    success: false,
+                                    message: 'Chỉ giảng viên tạo khóa học mới có quyền import điểm danh'
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/attendance/{courseId}': {
+            get: {
+                tags: ['Attendance'],
+                summary: 'Xem điểm danh theo lớp (GV hoặc SV)',
+                description: `
+**Giảng viên:** phải là chủ lớp, xem toàn bộ điểm danh của tất cả sinh viên.  
+**Sinh viên:** phải thuộc lớp, xem điểm danh của tất cả sinh viên (không lọc theo cá nhân — dùng /me cho thông tin cá nhân).  
+Có thể filter theo tuần qua query param \`week\`.
+            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    },
+                    {
+                        name: 'week',
+                        in: 'query',
+                        required: false,
+                        schema: { type: 'integer', minimum: 1, maximum: 20 },
+                        description: 'Lọc theo tuần (1–20). Không truyền = lấy tất cả các tuần.'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Danh sách bản ghi điểm danh',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy danh sách điểm danh thành công',
+                                    data: [
+                                        {
+                                            _id: '66f1c0abc123...',
+                                            course: '66f1bf...',
+                                            student: {
+                                                _id: '65f2...',
+                                                userCode: 'B23DCCC007',
+                                                fullName: 'Mai Đức Anh',
+                                                className: 'D23CCPM01',
+                                                email: 'b23dccc007@stu.ptit.edu.vn'
+                                            },
+                                            status: 'PRESENT',
+                                            weekNumber: 1,
+                                            recordedAt: '2026-03-01T10:00:00.000Z'
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { $ref: '#/components/responses/ForbiddenError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/attendance/{courseId}/me': {
+            get: {
+                tags: ['Attendance'],
+                summary: 'Xem điểm danh cá nhân (Sinh viên)',
+                description: `
+Chỉ **STUDENT** thuộc lớp mới được phép.  
+Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nhập trong lớp đó, kèm thống kê tổng hợp.
+            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của khóa học (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Lịch sử điểm danh cá nhân + thống kê',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Lấy điểm danh cá nhân thành công',
+                                    data: {
+                                        summary: {
+                                            total: 10,
+                                            present: 8,
+                                            excused: 1,
+                                            absent: 1,
+                                            late: 0
+                                        },
+                                        records: [
+                                            {
+                                                _id: '66f1c0...',
+                                                course: '66f1bf...',
+                                                student: '65f2...',
+                                                status: 'PRESENT',
+                                                weekNumber: 1,
+                                                recordedAt: '2026-03-01T10:00:00.000Z'
+                                            },
+                                            {
+                                                _id: '66f1c1...',
+                                                course: '66f1bf...',
+                                                student: '65f2...',
+                                                status: 'ABSENT',
+                                                weekNumber: 2,
+                                                recordedAt: '2026-03-08T10:00:00.000Z'
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: {
+                        description: 'Không phải sinh viên hoặc không thuộc lớp',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 403,
+                                    success: false,
+                                    message: 'Bạn chưa được thêm vào lớp học này'
+                                }
+                            }
+                        }
+                    },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
     },
 }
 
@@ -4861,29 +5471,49 @@ export default mongoose.model('Assignment', AssignmentSchema)
 
 ### src\models\attendance.js
 ```js
-const mongoose = require('mongoose')
+import mongoose from 'mongoose'
 
 const AttendanceSchema = new mongoose.Schema({
     course: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Course'
+        ref: 'Course',
+        required: [true, 'ID Khóa học là bắt buộc']
     },
     student: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+        ref: 'User',
+        required: [true, 'ID Sinh viên là bắt buộc']
     },
     status: {
         type: String,
-        enum: ['PRESENT', 'ABSENT']
+        enum: ['PRESENT', 'ABSENT', 'EXCUSED', 'LATE'],
+        required: [true, 'Trạng thái điểm danh là bắt buộc']
+    },
+    weekNumber: {
+        type: Number,
+        required: [true, 'Số tuần là bắt buộc'],
+        min: [1, 'Tuần phải lớn hơn hoặc bằng 1'],
+        max: [20, 'Tuần không được vượt quá 20']
+    },
+    sessionDate: {
+        type: Date,
     },
     recordedAt: {
         type: Date,
         default: Date.now
     }
+}, {
+    timestamps: true,
+    versionKey: false
 })
 
-module.exports = mongoose.model('Attendance', AttendanceSchema)
+// Unique compound index: mỗi (course, student, weekNumber) chỉ có 1 bản ghi
+AttendanceSchema.index(
+    { course: 1, student: 1, weekNumber: 1 },
+    { unique: true }
+)
 
+export default mongoose.model('Attendance', AttendanceSchema)
 ```
 
 ### src\models\course-student.js
@@ -5069,17 +5699,19 @@ module.exports = mongoose.model('User', UserSchema)
 
 ### src\providers\sendgrid.provider.js
 ```js
-import sgMail from '@sendgrid/mail'
-import { SENDGRID_API_KEY } from '@/configs'
+// src/providers/sendgrid.provider.js
+const { BrevoClient } = require('@getbrevo/brevo')
 
-sgMail.setApiKey(SENDGRID_API_KEY)
+const client = new BrevoClient({
+    apiKey: process.env.BREVO_API_KEY,
+})
 
-export const sendWithSendGrid = async ({ to, subject, html, from }) => {
-    await sgMail.send({
-        to,
-        from,
+export const sendWithSendGrid = async ({ to, subject, html }) => {
+    await client.transactionalEmails.sendTransacEmail({
         subject,
-        html,
+        htmlContent: html,
+        sender: { email: process.env.MAIL_FROM_ADDRESS },
+        to: [{ email: to }],
     })
 }
 ```
@@ -5121,9 +5753,71 @@ export default assignmentRouter
 
 ### src\routes\attendance.route.js
 ```js
-import {Router} from 'express'
+import { Router } from 'express'
+import multer from 'multer'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { authorize } from '@/app/middleware/role.middleware'
+import { asyncHandler } from '@/utils/helpers'
+
+import {
+    importAttendance,
+    getAttendanceByCourse,
+    getMyAttendance
+} from '@/app/controllers/attendance.controller'
+
+// Multer memoryStorage — giữ file trong RAM, không lưu disk/Cloudinary
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+    fileFilter: (req, file, cb) => {
+        const allowed = [
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.ms-excel',
+        ]
+        if (allowed.includes(file.mimetype)) {
+            cb(null, true)
+        } else {
+            cb(new Error('Chỉ chấp nhận file Excel (.xlsx, .xls)'))
+        }
+    }
+})
 
 const attendanceRoute = Router()
+
+/**
+ * POST /api/attendance/:courseId/import
+ * GV import điểm danh từ file Excel
+ */
+attendanceRoute.post(
+    '/:courseId/import',
+    authMiddleware,
+    authorize('LECTURER'),
+    upload.single('file'),
+    asyncHandler(importAttendance)
+)
+
+/**
+ * GET /api/attendance/:courseId?week=N
+ * GV (chủ lớp) hoặc SV (thuộc lớp) xem điểm danh
+ * - GV: xem toàn bộ lớp, filter theo ?week=N nếu muốn
+ * - SV: xem tất cả (service tự lọc theo role)
+ */
+attendanceRoute.get(
+    '/:courseId',
+    authMiddleware,
+    asyncHandler(getAttendanceByCourse)
+)
+
+/**
+ * GET /api/attendance/:courseId/me
+ * SV xem lịch sử điểm danh cá nhân trong lớp
+ */
+attendanceRoute.get(
+    '/:courseId/me',
+    authMiddleware,
+    authorize('STUDENT'),
+    asyncHandler(getMyAttendance)
+)
 
 export default attendanceRoute
 ```

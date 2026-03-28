@@ -29,17 +29,17 @@ export const addStudentToCourse = async (req, res) => {
     if (!checkLecturerRole(req, res)) return
 
     const { courseId } = req.params
-    const { studentId } = req.body
+    const { userCode } = req.body
     const lecturerId = req.user?.id
 
-    if (!studentId) {
+    if (!userCode) {
         return res.status(400).json({
             success: false,
-            message: 'Vui lòng cung cấp ID sinh viên'
+            message: 'Vui lòng cung cấp mã sinh viên (userCode)'
         })
     }
 
-    const result = await addStudentToCourseService(courseId, studentId, lecturerId)
+    const result = await addStudentToCourseService(courseId, userCode, lecturerId)
 
     return res.status(201).json({
         status: 201,
@@ -115,10 +115,10 @@ export const importStudents = async (req, res) => {
     if (!checkLecturerRole(req, res)) return
 
     const { courseId } = req.params
-    const { studentIds } = req.body
+    const { userCodes } = req.body
     const lecturerId = req.user?.id
 
-    const result = await importStudentsService(courseId, studentIds, lecturerId)
+    const result = await importStudentsService(courseId, userCodes, lecturerId)
 
     return res.status(200).json({
         status: 200,

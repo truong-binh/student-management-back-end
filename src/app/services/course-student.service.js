@@ -28,13 +28,12 @@ const validateStudentObjectId = (id) => {
 /**
  * Thêm sinh viên vào lớp học phần
  * @param {string} courseId - ID khóa học
- * @param {string} studentId - ID sinh viên
+ * @param {string} userCode - Mã sinh viên
  * @param {string} lecturerId - ID giảng viên (lấy từ token)
  * @returns {Object} Thông tin sinh viên đã thêm
  */
-export const addStudentToCourseService = async (courseId, studentId, lecturerId) => {
+export const addStudentToCourseService = async (courseId, userCode, lecturerId) => {
     validateObjectId(courseId)
-    validateStudentObjectId(studentId)
 
     // 1. Kiểm tra khóa học tồn tại
     const course = await Course.findById(courseId).lean()
@@ -48,9 +47,9 @@ export const addStudentToCourseService = async (courseId, studentId, lecturerId)
     }
 
     // 3. Kiểm tra sinh viên tồn tại
-    const student = await User.findById(studentId).lean()
+    const student = await User.findOne({ userCode: userCode?.toString().trim().toUpperCase() }).lean()
     if (!student) {
-        abort(404, 'Không tìm thấy sinh viên')
+        abort(404, 'Không tìm thấy sinh viên với mã: ' + userCode)
     }
 
     // 4. Kiểm tra người được thêm phải là sinh viên (role = STUDENT)
@@ -61,7 +60,7 @@ export const addStudentToCourseService = async (courseId, studentId, lecturerId)
     // 5. Kiểm tra sinh viên đã tồn tại trong lớp
     const existingEnrollment = await CourseStudent.findOne({
         course: courseId,
-        student: studentId
+        student: student._id
     }).lean()
 
     if (existingEnrollment) {
@@ -71,7 +70,7 @@ export const addStudentToCourseService = async (courseId, studentId, lecturerId)
     // 6. Thêm sinh viên vào lớp
     const courseStudent = await CourseStudent.create({
         course: courseId,
-        student: studentId,
+        student: student._id,
         joinedAt: new Date()
     })
 
@@ -381,13 +380,9 @@ export const importStudentsFromExcelService = async (courseId, fileBuffer, lectu
         }
     })
 
-    // Kiểm tra có giảng viên/người không phải sinh viên không
-    if (nonStudentUsers.length > 0) {
-        abort(400, `Chỉ có thể import sinh viên. Những người sau không phải sinh viên: ${nonStudentUsers.join(', ')}`)
-    }
-
+    // Nếu không tìm thấy sinh viên hợp lệ nào
     if (validStudentIds.length === 0) {
-        abort(400, `Không tìm thấy sinh viên nào: ${notFoundUsers.join(', ')}`)
+        abort(400, `Không tìm thấy sinh viên nào hợp lệ: ${notFoundUsers.join(', ')}`)
     }
 
     // 6. Lấy danh sách sinh viên đã có trong lớp

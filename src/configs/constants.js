@@ -85,14 +85,15 @@ assert(!_.isEmpty(MONGODB_URI), assertMsg('MONGODB_URI'))
 // =====================
 export const MAIL_ENABLED = process.env.MAIL_ENABLED === 'true'
 
-export const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || null
+// export const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY || null
+// export const RESEND_API_KEY = process.env.RESEND_API_KEY || null
 export const MAIL_FROM_ADDRESS = process.env.MAIL_FROM_ADDRESS || null
 export const MAIL_FROM_NAME = process.env.MAIL_FROM_NAME || APP_NAME
 
 export const PORT = Number(process.env.PORT) || 5000
 
 if (MAIL_ENABLED) {
-    assert(SENDGRID_API_KEY, assertMsg('SENDGRID_API_KEY'))
+    // assert(SENDGRID_API_KEY, assertMsg('SENDGRID_API_KEY'))
     assert(MAIL_FROM_ADDRESS, assertMsg('MAIL_FROM_ADDRESS'))
 }
 
