@@ -1595,11 +1595,9 @@ Import lại cùng tuần sẽ **upsert** (không tạo duplicate).
         '/api/attendance/{courseId}': {
             get: {
                 tags: ['Attendance'],
-                summary: 'Xem điểm danh theo lớp (GV hoặc SV)',
+                summary: 'Xem điểm danh theo lớp (chỉ GV được xem)',
                 description: `
 **Giảng viên:** phải là chủ lớp, xem toàn bộ điểm danh của tất cả sinh viên.  
-**Sinh viên:** phải thuộc lớp, xem điểm danh của tất cả sinh viên (không lọc theo cá nhân — dùng /me cho thông tin cá nhân).  
-Có thể filter theo tuần qua query param \`week\`.
             `,
                 security: [{ BearerAuth: [] }],
                 parameters: [

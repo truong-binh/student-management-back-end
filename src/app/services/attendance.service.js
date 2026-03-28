@@ -208,18 +208,14 @@ export const getAttendanceByCourseService = async (courseId, weekNumber, user) =
     const userId = user.id || user._id
     const role = user.role?.toUpperCase()
 
-    // Kiểm tra quyền truy cập theo role
-    if (role === 'LECTURER') {
-        const course = await Course.findById(courseId).lean()
-        if (!course) abort(404, 'Không tìm thấy khóa học')
-        if (course.lecturerId.toString() !== userId.toString()) {
-            abort(403, 'Bạn không phải giảng viên của khóa học này')
-        }
-    } else if (role === 'STUDENT') {
-        const isEnrolled = await CourseStudent.exists({ course: courseId, student: userId })
-        if (!isEnrolled) abort(403, 'Bạn chưa được thêm vào lớp học này')
-    } else {
-        abort(403, 'Vai trò không hợp lệ')
+    if (role !== 'LECTURER') {
+        abort(403, 'Chỉ giảng viên mới có quyền xem điểm danh toàn lớp')
+    }
+
+    const course = await Course.findById(courseId).lean()
+    if (!course) abort(404, 'Không tìm thấy khóa học')
+    if (course.lecturerId.toString() !== userId.toString()) {
+        abort(403, 'Bạn không phải giảng viên của khóa học này')
     }
 
     // Xây dựng query
