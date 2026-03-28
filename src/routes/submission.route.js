@@ -55,4 +55,36 @@ submissionRoute.get(
     submissionController.getMySubmissions
 )
 
+// Sinh viên gửi phản hồi cho bài nộp của mình
+submissionRoute.post(
+    '/submissions/:id/feedback',
+    authMiddleware,
+    authorize('STUDENT'),
+    submissionController.submitFeedback
+)
+
+// Sinh viên THU HỒI phản hồi 
+submissionRoute.delete(
+    '/submissions/:id/feedback',
+    authMiddleware,
+    authorize('STUDENT'),
+    submissionController.revokeFeedback
+)
+
+// Giảng viên trả lời phản hồi
+submissionRoute.post(
+    '/submissions/:id/reply',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.replyFeedback
+)
+
+// Giảng viên xem danh sách các bài đang có khiếu nại
+submissionRoute.get(
+    '/assignments/:id/feedbacks',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.getFeedbacksByAssignment
+)
+
 export default submissionRoute
