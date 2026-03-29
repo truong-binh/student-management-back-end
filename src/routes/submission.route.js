@@ -43,7 +43,6 @@ submissionRoute.get(
 submissionRoute.post(
     '/submissions/:id/grade/ai',
     authMiddleware,
-    authorize('LECTURER'),
     submissionController.gradeSubmissionAI
 )
 

@@ -53,6 +53,40 @@ async function getSubmissionAndVerifyLecturer(submissionId, lecturerId) {
     return submission
 }
 
+// Thêm hàm helper mới (đặt cạnh getSubmissionAndVerifyLecturer hiện có):
+async function getSubmissionAndVerifyAccess(submissionId, user) {
+    const userId = user.id || user._id
+    const role = user.role?.toUpperCase()
+
+    const submission = await Submission.findById(submissionId)
+        .populate('assignment', 'title description dueDate maxScore fileUrl courseId')
+        .populate('student', 'fullName email userCode')
+
+    if (!submission) {
+        abort(404, 'Bài nộp không tồn tại')
+    }
+
+    if (role === 'LECTURER') {
+        // Giảng viên: phải là chủ khóa học
+        const course = await Course.findById(submission.assignment.courseId).lean()
+        if (!course) {
+            abort(404, 'Khóa học của bài tập này đã bị xóa')
+        }
+        if (course.lecturerId.toString() !== userId.toString()) {
+            abort(403, 'Bạn không phải giảng viên của khóa học này')
+        }
+    } else if (role === 'STUDENT') {
+        // Sinh viên: chỉ được chấm bài của chính mình
+        if (submission.student._id.toString() !== userId.toString()) {
+            abort(403, 'Bạn chỉ có thể chấm điểm bài nộp của chính mình')
+        }
+    } else {
+        abort(403, 'Bạn không có quyền thực hiện thao tác này')
+    }
+
+    return submission
+}
+
 class SubmissionService {
     async createSubmission({assignmentId, studentId, file}) {
         const assignment = await Assignment.findById(assignmentId)
@@ -129,8 +163,8 @@ class SubmissionService {
         return submissions
     }
 
-    async gradeSubmissionAI({submissionId, lecturerId}) {
-        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+    async gradeSubmissionAI({submissionId, user}) {
+        const submission = await getSubmissionAndVerifyAccess(submissionId, user)
 
         if (!submission) {
             abort(404, 'Bài nộp không tồn tại')

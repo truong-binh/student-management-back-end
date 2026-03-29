@@ -92,11 +92,11 @@ class SubmissionController {
     async gradeSubmissionAI(req, res, next) {
         try {
             const {id} = req.params
-            const lecturerId = req.user.id
+            const user = req.user 
 
             const result = await submissionService.gradeSubmissionAI({
                 submissionId: id,
-                lecturerId, 
+                user, 
             })
 
             res.json({
