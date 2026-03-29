@@ -1260,11 +1260,11 @@ Nộp bài cho một assignment cụ thể.
         '/api/submissions/{id}/grade/ai': {
             post: {
                 tags: ['Submission'],
-                summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên)',
+                summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên và SV nộp bài đó)',
                 description: `
 Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện tại chỉ hỗ trợ file .txt).
 
-- Chỉ giảng viên (LECTURER) được phép gọi API này.
+- Chỉ giảng viên (LECTURER và SV nộp bài đó) được phép gọi API này.
 - Kết quả sẽ cập nhật trực tiếp vào bài nộp: score, aiFeedback, status = 'GRADED'.
                 `,
                 security: [{ BearerAuth: [] }],
