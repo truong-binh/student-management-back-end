@@ -6,7 +6,6 @@ import {authorize} from '../app/middleware/role.middleware'
 
 const submissionRoute = Router()
 
-// Sinh viên nộp bài
 submissionRoute.post(
     '/assignments/:id/submissions',
     authMiddleware,
@@ -15,7 +14,6 @@ submissionRoute.post(
     submissionController.createSubmission
 )
 
-// Giảng viên xem danh sách sinh viên chưa nộp
 submissionRoute.get(
     '/assignments/:id/submissions/not-submitted',
     authMiddleware,
@@ -23,7 +21,6 @@ submissionRoute.get(
     submissionController.getNotSubmittedStudents
 )
 
-// Giảng viên xem danh sách bài nộp của một assignment
 submissionRoute.get(
     '/assignments/:id/submissions',
     authMiddleware,
@@ -31,22 +28,18 @@ submissionRoute.get(
     submissionController.getSubmissionsByAssignment
 )
 
-// Giảng viên xem chi tiết một bài nộp
 submissionRoute.get(
     '/submissions/:id',
     authMiddleware,
     authorize('LECTURER'),
     submissionController.getSubmissionDetail
 )
-
-// Giảng viên chấm điểm tự động bằng AI cho một bài nộp
 submissionRoute.post(
     '/submissions/:id/grade/ai',
     authMiddleware,
     submissionController.gradeSubmissionAI
 )
 
-// Sinh viên xem tất cả bài nộp của mình
 submissionRoute.get(
     '/my/submissions',
     authMiddleware,
@@ -54,7 +47,6 @@ submissionRoute.get(
     submissionController.getMySubmissions
 )
 
-// Sinh viên gửi phản hồi cho bài nộp của mình
 submissionRoute.post(
     '/submissions/:id/feedback',
     authMiddleware,
@@ -62,7 +54,6 @@ submissionRoute.post(
     submissionController.submitFeedback
 )
 
-// Sinh viên THU HỒI phản hồi 
 submissionRoute.delete(
     '/submissions/:id/feedback',
     authMiddleware,
@@ -70,7 +61,6 @@ submissionRoute.delete(
     submissionController.revokeFeedback
 )
 
-// Giảng viên trả lời phản hồi
 submissionRoute.post(
     '/submissions/:id/reply',
     authMiddleware,
@@ -78,7 +68,6 @@ submissionRoute.post(
     submissionController.replyFeedback
 )
 
-// Giảng viên xem danh sách các bài đang có khiếu nại
 submissionRoute.get(
     '/assignments/:id/feedbacks',
     authMiddleware,
