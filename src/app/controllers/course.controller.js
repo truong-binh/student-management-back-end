@@ -1,4 +1,4 @@
-// src/app/controllers/course.controller.js
+
 import {
     createCourseService,
     getAllCoursesService,
@@ -7,7 +7,6 @@ import {
     deleteCourseService
 } from '../services/course.service'
 
-// Hàm tự động check quyền LECTURER (Thay thế cho middleware bị lỗi)
 const checkLecturerRole = (req, res) => {
     const role = req.user?.role?.toUpperCase()
     if (role !== 'LECTURER') {
@@ -37,7 +36,6 @@ export const createCourse = async (req, res) => {
 }
 
 export const getAllCourses = async (req, res) => {
-    // 🎯 Truyền thêm req.user xuống Service để phân quyền xem
     const result = await getAllCoursesService(req.query, req.user)
 
     return res.status(200).json({
@@ -49,7 +47,6 @@ export const getAllCourses = async (req, res) => {
 }
 
 export const getCourseById = async (req, res) => {
-    // 🎯 Truyền thêm req.user xuống Service để phân quyền xem
     const result = await getCourseByIdService(req.params.id, req.user)
 
     return res.status(200).json({
@@ -63,7 +60,6 @@ export const getCourseById = async (req, res) => {
 export const updateCourse = async (req, res) => {
     if (!checkLecturerRole(req, res)) return
 
-    // 🎯 Chặn: Giảng viên chỉ sửa được môn của mình (Truyền thêm user)
     const result = await updateCourseService(req.params.id, req.body, req.user)
 
     return res.status(200).json({
@@ -77,7 +73,6 @@ export const updateCourse = async (req, res) => {
 export const deleteCourse = async (req, res) => {
     if (!checkLecturerRole(req, res)) return
 
-    // 🎯 Chặn: Giảng viên chỉ xóa được môn của mình (Truyền thêm user)
     await deleteCourseService(req.params.id, req.user)
 
     return res.status(200).json({

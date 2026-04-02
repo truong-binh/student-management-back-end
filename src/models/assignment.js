@@ -17,7 +17,7 @@ const AssignmentSchema = new mongoose.Schema({
     },
     fileUrl: {
         type: String,
-        trim: true // Link file bài tập từ hệ thống upload trả về
+        trim: true 
     },
     dueDate: { 
         type: Date, 

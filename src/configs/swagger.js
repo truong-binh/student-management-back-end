@@ -1842,6 +1842,219 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                 }
             }
         },
+        '/api/courses/{courseId}/announcements': {
+            get: {
+                tags: ['Announcement'],
+                summary: 'Lấy danh sách thông báo của lớp học',
+                description: 'Lấy toàn bộ thông báo, mới nhất xếp lên đầu.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Thành công' },
+                    404: { description: 'Không tìm thấy lớp học' }
+                }
+            },
+            post: {
+                tags: ['Announcement'],
+                summary: 'Đăng thông báo mới',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép đăng.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['content'],
+                                properties: {
+                                    content: { type: 'string', example: 'Tuần sau chúng ta học online nhé các em.' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Tạo thông báo thành công' },
+                    403: { description: 'Không có quyền đăng' },
+                    500: { description: 'Lỗi server' }
+                }
+            }
+        },
+        '/api/courses/{courseId}/announcements/{annoId}': {
+            delete: {
+                tags: ['Announcement'],
+                summary: 'Xóa thông báo',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép xóa.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    },
+                    {
+                        name: 'annoId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của thông báo cần xóa',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Không có quyền xóa' },
+                    404: { description: 'Không tìm thấy thông báo' }
+                }
+            }
+        },
+        '/api/courses/{courseId}/materials': {
+            get: {
+                tags: ['Material'],
+                summary: 'Lấy danh sách tài liệu của lớp học',
+                description: 'Lấy toàn bộ tài liệu, mới nhất xếp lên đầu.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Thành công' },
+                    404: { description: 'Không tìm thấy lớp học' }
+                }
+            },
+            post: {
+                tags: ['Material'],
+                summary: 'Tải tài liệu lên',
+                description: 'Hỗ trợ upload nhiều file cùng lúc. Chỉ Giảng viên được phép.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    title: { type: 'string', description: 'Tiêu đề (Không bắt buộc, mặc định lấy tên file)' },
+                                    attachments: {
+                                        type: 'array',
+                                        items: { type: 'string', format: 'binary' },
+                                        description: 'Chọn một hoặc nhiều file (pdf, doc, code...)'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    201: { description: 'Tải tài liệu thành công' },
+                    400: { description: 'Định dạng file không hỗ trợ' },
+                    403: { description: 'Không có quyền tải lên' }
+                }
+            }
+        },
+        '/api/courses/{courseId}/materials/{materialId}': {
+            patch: {
+                tags: ['Material'],
+                summary: 'Cập nhật tiêu đề tài liệu',
+                description: 'Chỉ Giảng viên chủ khóa học mới được phép cập nhật.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    },
+                    {
+                        name: 'materialId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của tài liệu',
+                        schema: { type: 'string' }
+                    }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['title'],
+                                properties: {
+                                    title: { type: 'string', example: 'Slide bài giảng chương 1 (Bản cập nhật)' }
+                                }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    403: { description: 'Không có quyền sửa' },
+                    404: { description: 'Không tìm thấy tài liệu' }
+                }
+            },
+            delete: {
+                tags: ['Material'],
+                summary: 'Xóa tài liệu',
+                description: 'Xóa dữ liệu và tự động dọn dẹp file trên Cloudinary. Chỉ Giảng viên/Admin mới được phép.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của lớp học',
+                        schema: { type: 'string' }
+                    },
+                    {
+                        name: 'materialId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của tài liệu',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Không có quyền xóa' },
+                    404: { description: 'Không tìm thấy tài liệu' }
+                }
+            }
+        }
     },
 }
 

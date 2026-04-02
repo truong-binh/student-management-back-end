@@ -6,7 +6,6 @@ import {abort} from '@/utils/helpers'
 import {OPENAI_API_KEY} from '@/configs'
 import Course from '../../models/course'
 
-// Hàm helper parse PDF - lazy import để tránh lỗi DOMMatrix lúc startup
 function extractPdfText(buffer) {
     return new Promise((resolve, reject) => {
         const PDFParser = require('pdf2json')
@@ -60,7 +59,6 @@ class SubmissionService {
             abort(404, 'Bài tập không tồn tại')
         }
 
-        // Kiểm tra sinh viên có thuộc khóa học của bài tập không
         const isInCourse = await CourseStudent.exists({
             course: assignment.courseId,
             student: studentId,
@@ -85,7 +83,6 @@ class SubmissionService {
 
             return submission
         } catch (error) {
-            // Duplicate key: sinh viên đã nộp bài cho assignment này
             if (error.code === 11000) {
                 abort(409, 'Bạn đã nộp bài cho bài tập này rồi')
             }
@@ -94,19 +91,16 @@ class SubmissionService {
     }
 
     async getSubmissionsByAssignment({assignmentId, lecturerId}) {
-        // 1. Kiểm tra assignment tồn tại
         const assignment = await Assignment.findById(assignmentId).lean()
         if (!assignment) {
             abort(404, 'Bài tập không tồn tại')
         }
 
-        // 2. Kiểm tra course còn tồn tại không
         const course = await Course.findById(assignment.courseId).lean()
         if (!course) {
             abort(404, 'Khóa học của bài tập này đã bị xóa')
         }
 
-        // 3. Kiểm tra giảng viên có phải chủ khóa học không
         if (course.lecturerId.toString() !== lecturerId.toString()) {
             abort(403, 'Bạn không phải giảng viên của khóa học này')
         }
@@ -166,25 +160,21 @@ class SubmissionService {
         let studentText = ''
 
         if (pdfExtensions.includes(matchedExt)) {
-            // PDF: đọc buffer rồi parse
             const arrayBuffer = await fileRes.arrayBuffer()
             const buffer = Buffer.from(arrayBuffer)
             studentText = await extractPdfText(buffer)
         } else if (docxExtensions.includes(matchedExt)) {
-            // DOCX: đọc buffer rồi extract text
             const arrayBuffer = await fileRes.arrayBuffer()
             const buffer = Buffer.from(arrayBuffer)
             const result = await mammoth.extractRawText({buffer})
             studentText = result.value
         } else {
-            // Text/code thuần
             studentText = await fileRes.text()
         }
 
         const assignment = submission.assignment || {}
         const maxScore = typeof assignment.maxScore === 'number' ? assignment.maxScore : 10
 
-        // Fetch file đề bài nếu có
         let assignmentFileText = ''
         if (assignment.fileUrl) {
             try {
@@ -280,23 +270,19 @@ class SubmissionService {
     }
 
     async getNotSubmittedStudents({assignmentId}) {
-        // 1. Lấy assignment để biết thuộc course nào
         const assignment = await Assignment.findById(assignmentId)
         if (!assignment) abort(404, 'Bài tập không tồn tại')
 
-        // 2. Lấy tất cả sinh viên trong course
         const courseStudents = await CourseStudent.find({
             course: assignment.courseId,
         }).populate('student', 'fullName email userCode')
 
-        // 3. Lấy danh sách studentId đã nộp
         const submissions = await Submission.find({
             assignment: assignmentId,
         }).select('student')
 
         const submittedIds = new Set(submissions.map(s => s.student.toString()))
 
-        // 4. Lọc ra những người chưa nộp
         const notSubmitted = courseStudents
             .filter(cs => !submittedIds.has(cs.student._id.toString()))
             .map(cs => cs.student)
@@ -304,11 +290,10 @@ class SubmissionService {
         return notSubmitted
     }
 
-    // ==========================================
+    
     // LUỒNG SUBMISSION FEEDBACK (KHIẾU NẠI ĐIỂM)
-    // ==========================================
+    
 
-    // 1. Sinh viên gửi phản hồi (hoặc ghi đè phản hồi cũ)
     async submitFeedback({ submissionId, studentId, content }) {
         if (!content || content.trim().length === 0) {
             abort(400, 'Nội dung phản hồi không được để trống')
@@ -328,7 +313,6 @@ class SubmissionService {
             abort(400, 'Chỉ có thể phản hồi khi bài nộp đã được chấm điểm')
         }
 
-        // Đắp dữ liệu mới vào
         submission.studentFeedback = {
             content: content.trim(),
             submittedAt: new Date()
@@ -339,7 +323,6 @@ class SubmissionService {
         return submission
     }
 
-    // 2. Sinh viên thu hồi phản hồi (Xóa sạch dấu vết)
     async revokeFeedback({ submissionId, studentId }) {
         const submission = await Submission.findById(submissionId)
         if (!submission) abort(404, 'Bài nộp không tồn tại')
@@ -352,7 +335,6 @@ class SubmissionService {
             abort(400, 'Giảng viên đã trả lời, không thể thu hồi phản hồi này nữa')
         }
 
-        // Xóa sạch dấu vết (Dùng $unset hoặc gán undefined)
         submission.studentFeedback = null
         submission.feedbackStatus = 'NONE'
 
@@ -360,7 +342,6 @@ class SubmissionService {
         return submission
     }
 
-    // 3. Giảng viên trả lời phản hồi
     async replyFeedback({ submissionId, lecturerId, content }) {
         if (!content || content.trim().length === 0) {
             abort(400, 'Nội dung trả lời không được để trống')
@@ -369,7 +350,6 @@ class SubmissionService {
             abort(400, 'Nội dung trả lời không được vượt quá 1000 ký tự')
         }
 
-        // Dùng lại hàm helper cực xịn đã có sẵn
         const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
 
         if (submission.feedbackStatus === 'NONE') {
@@ -386,9 +366,7 @@ class SubmissionService {
         return submission
     }
 
-    // 4. Giảng viên xem danh sách các bài đang bị "kiện cáo"
     async getFeedbacksByAssignment({ assignmentId, lecturerId }) {
-        // Xác thực quyền giảng viên giống như hàm getSubmissionsByAssignment
         const assignment = await Assignment.findById(assignmentId).lean()
         if (!assignment) {
             abort(404, 'Bài tập không tồn tại')
@@ -403,7 +381,6 @@ class SubmissionService {
             abort(403, 'Bạn không phải giảng viên của khóa học này')
         }
 
-        // Lấy danh sách các bài có phản hồi (Khác NONE)
         const feedbacks = await Submission.find({ 
             assignment: assignmentId,
             feedbackStatus: { $ne: 'NONE' }

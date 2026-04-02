@@ -6,7 +6,6 @@ import {
     deleteAssignmentService
 } from '@/app/services/assignment.service'
 
-// Hàm dùng chung để chặn quyền: Chỉ Giảng viên mới qua được
 const checkLecturerRole = (req, res) => {
     const role = req.user?.role?.toUpperCase()
     if (role !== 'LECTURER') {
@@ -20,7 +19,6 @@ const checkLecturerRole = (req, res) => {
 }
 
 export const getAssignmentsByCourse = async (req, res) => {
-    // Lấy danh sách thì cả LECTURER và STUDENT đều xem được
     const { courseId } = req.params
     const result = await getAssignmentsByCourseService(courseId, req.user)
 
@@ -33,10 +31,8 @@ export const getAssignmentsByCourse = async (req, res) => {
 }
 
 export const createAssignment = async (req, res) => {
-    // 1. Chặn quyền: Phải là Giảng viên
     if (!checkLecturerRole(req, res)) return
 
-    // 2. Lấy ID khóa học từ URL và ID giảng viên đang đăng nhập từ Token
     const { courseId } = req.params
     const lecturerId = req.user.id || req.user._id
 
@@ -45,7 +41,6 @@ export const createAssignment = async (req, res) => {
         assignmentData.fileUrl = req.file.path
     }
 
-    // 3. Truyền xuống Service để kiểm tra quyền "Chủ sở hữu khóa học" và Lưu DB
     const result = await createAssignmentService(courseId, lecturerId, assignmentData)
 
     return res.status(201).json({

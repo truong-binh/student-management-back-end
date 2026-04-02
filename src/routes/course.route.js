@@ -17,12 +17,17 @@ import {
     exportStudents
 } from '@/app/controllers/course-student.controller'
 
+import * as announcementController from '@/app/controllers/announcement.controller'
+import * as materialController from '@/app/controllers/material.controller'
+
 import { authMiddleware } from '@/app/middleware/auth.middleware'
+
+import { authorize } from '@/app/middleware/role.middleware'
+import cloudUpload from '@/app/middleware/upload.middleware'
 import { asyncHandler } from '@/utils/helpers'
 
 import assignmentRouter from './assignment.route'
 
-// Multer configuration for Excel upload
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
@@ -43,39 +48,71 @@ const courseRouter = Router()
 
 courseRouter.use('/:courseId/assignments', assignmentRouter)
 
-// ==========================================
-// COURSE MANAGEMENT ROUTES
-// ==========================================
 
-// Tất cả đều phải đi qua authMiddleware để đảm bảo đã đăng nhập
+
+
 courseRouter.get('/', authMiddleware, asyncHandler(getAllCourses))
 courseRouter.get('/:id', authMiddleware, asyncHandler(getCourseById))
 
-courseRouter.post('/', authMiddleware, asyncHandler(createCourse))
-courseRouter.put('/:id', authMiddleware, asyncHandler(updateCourse))
-courseRouter.delete('/:id', authMiddleware, asyncHandler(deleteCourse))
+courseRouter.post('/', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(createCourse))
+courseRouter.put('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(updateCourse))
+courseRouter.delete('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(deleteCourse))
 
-// ==========================================
-// STUDENT MANAGEMENT ROUTES
-// ==========================================
 
-// GET: Lấy danh sách sinh viên của lớp học phần (có phân trang tùy chọn)
-// ?page=1&limit=10&search=B21&sortBy=userCode&sortOrder=asc
+
+
 courseRouter.get('/:courseId/students', authMiddleware, asyncHandler(getCourseStudents))
+courseRouter.get('/:courseId/export-students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(exportStudents))
+courseRouter.post('/:courseId/students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(addStudentToCourse))
+courseRouter.post('/:courseId/import-students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(importStudents))
+courseRouter.post('/:courseId/import-students-excel', authMiddleware, authorize('LECTURER', 'ADMIN'), upload.single('file'), asyncHandler(importStudentsFromExcel))
+courseRouter.delete('/:courseId/students/:studentId', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(removeStudentFromCourse))
 
-// GET: Export danh sách sinh viên thành file Excel
-courseRouter.get('/:courseId/export-students', authMiddleware, asyncHandler(exportStudents))
 
-// POST: Thêm một sinh viên vào lớp học phần
-courseRouter.post('/:courseId/students', authMiddleware, asyncHandler(addStudentToCourse))
 
-// POST: Import danh sách sinh viên (JSON array)
-courseRouter.post('/:courseId/import-students', authMiddleware, asyncHandler(importStudents))
+courseRouter.get('/:courseId/announcements', authMiddleware, asyncHandler(announcementController.getAnnouncements))
 
-// POST: Import sinh viên từ file Excel
-courseRouter.post('/:courseId/import-students-excel', authMiddleware, upload.single('file'), asyncHandler(importStudentsFromExcel))
 
-// DELETE: Xóa một sinh viên khỏi lớp học phần
-courseRouter.delete('/:courseId/students/:studentId', authMiddleware, asyncHandler(removeStudentFromCourse))
+courseRouter.post(
+    '/:courseId/announcements', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(announcementController.createAnnouncement)
+)
+
+courseRouter.delete(
+    '/:courseId/announcements/:annoId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(announcementController.deleteAnnouncement)
+)
+
+
+
+
+
+courseRouter.get('/:courseId/materials', authMiddleware, asyncHandler(materialController.getMaterials))
+
+courseRouter.post(
+    '/:courseId/materials', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    cloudUpload.array('attachments', 10), 
+    asyncHandler(materialController.uploadMaterials)
+)
+
+courseRouter.patch(
+    '/:courseId/materials/:materialId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(materialController.updateMaterial)
+)
+
+courseRouter.delete(
+    '/:courseId/materials/:materialId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(materialController.deleteMaterial)
+)
 
 export default courseRouter
