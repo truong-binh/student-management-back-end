@@ -50,6 +50,7 @@ const swaggerSpec = {
         { name: 'Attendance', description: 'Attendance APIs' },
         { name: 'Assignment', description: 'Assignment APIs' },
         { name: 'Submission', description: 'Submission APIs' },
+        { name: 'Notification', description: 'Notification APIs' }, 
         { name: 'Test', description: 'Testing APIs' },
     ],
 
@@ -2054,7 +2055,220 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                     404: { description: 'Không tìm thấy tài liệu' }
                 }
             }
-        }
+        },
+        '/api/notifications': {
+            get: {
+                tags: ['Notification'],
+                summary: 'Lấy danh sách thông báo của user',
+                description: `
+                    Lấy danh sách thông báo của user đang đăng nhập, có hỗ trợ phân trang và filter.
+                    
+                    - Mỗi user chỉ thấy thông báo của chính mình (filter theo token).
+                    - Kết quả trả về kèm \`unreadCount\` — số thông báo chưa đọc.
+                    - Sắp xếp theo thời gian tạo mới nhất lên đầu.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'page',
+                        in: 'query',
+                        schema: { type: 'integer', default: 1, minimum: 1 },
+                        description: 'Trang hiện tại'
+                    },
+                    {
+                        name: 'limit',
+                        in: 'query',
+                        schema: { type: 'integer', default: 20, minimum: 1 },
+                        description: 'Số thông báo mỗi trang'
+                    },
+                    {
+                        name: 'type',
+                        in: 'query',
+                        schema: {
+                            type: 'string',
+                            enum: [
+                                'ASSIGNMENT_NEW',
+                                'ASSIGNMENT_DEADLINE',
+                                'SUBMISSION_GRADED',
+                                'STUDENT_FEEDBACK',
+                                'FEEDBACK_REPLIED'
+                            ]
+                        },
+                        description: 'Lọc theo loại thông báo'
+                    },
+                    {
+                        name: 'isRead',
+                        in: 'query',
+                        schema: { type: 'boolean' },
+                        description: 'Lọc theo trạng thái đã đọc / chưa đọc'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách thông báo thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách thông báo thành công',
+                                    data: {
+                                        notifications: [
+                                            {
+                                                _id: '6627ab1f3e4f1a0012345678',
+                                                user: '65f2ab1f3e4f1a0087654321',
+                                                type: 'ASSIGNMENT_NEW',
+                                                title: '📚 Bài tập mới: Bài tập tuần 1',
+                                                message: 'Lớp KTLT01 vừa có bài tập mới. Hạn nộp: 23:59 20/04/2026.',
+                                                isRead: false,
+                                                metadata: {
+                                                    courseId: '65f1aa1f3e4f1a0087651111',
+                                                    assignmentId: '65f1bb1f3e4f1a0087652222'
+                                                },
+                                                createdAt: '2026-04-01T08:00:00.000Z',
+                                                updatedAt: '2026-04-01T08:00:00.000Z'
+                                            }
+                                        ],
+                                        unreadCount: 5,
+                                        pagination: {
+                                            page: 1,
+                                            limit: 20,
+                                            total: 12,
+                                            totalPages: 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/read-all': {
+            patch: {
+                tags: ['Notification'],
+                summary: 'Đánh dấu tất cả thông báo là đã đọc',
+                description: `
+                    Đánh dấu toàn bộ thông báo chưa đọc của user đang đăng nhập thành đã đọc.
+                    
+                    - Trả về \`modifiedCount\` — số lượng thông báo được cập nhật.
+                    - Nếu không có thông báo chưa đọc, \`modifiedCount = 0\`.
+                    
+                    > ⚠️ Route này phải được khai báo **trước** \`PATCH /api/notifications/:id/read\` để tránh bị Express nhận nhầm \`read-all\` là \`id\`.
+                            `,
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Đánh dấu tất cả thông báo đã đọc thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã đánh dấu 5 thông báo là đã đọc',
+                                    data: {
+                                        modifiedCount: 5
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/{id}/read': {
+            patch: {
+                tags: ['Notification'],
+                summary: 'Đánh dấu một thông báo là đã đọc',
+                description: `
+                    Đánh dấu đã đọc cho một thông báo cụ thể theo \`id\`.
+                    
+                    - User chỉ được đánh dấu thông báo của chính mình; nếu \`id\` không thuộc user hiện tại → 404.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của thông báo (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Đánh dấu đã đọc thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã đánh dấu thông báo là đã đọc',
+                                    data: {
+                                        _id: '6627ab1f3e4f1a0012345678',
+                                        user: '65f2ab1f3e4f1a0087654321',
+                                        type: 'SUBMISSION_GRADED',
+                                        title: '✅ Bài tập đã được chấm điểm',
+                                        message: 'Bài "Bài tập tuần 1" của bạn đã được chấm. Điểm: 8.5/10.',
+                                        isRead: true,
+                                        metadata: {
+                                            courseId: '65f1aa1f3e4f1a0087651111',
+                                            assignmentId: '65f1bb1f3e4f1a0087652222',
+                                            submissionId: '65f1cc1f3e4f1a0087653333'
+                                        },
+                                        createdAt: '2026-04-01T08:00:00.000Z',
+                                        updatedAt: '2026-04-03T10:30:00.000Z'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/{id}': {
+            delete: {
+                tags: ['Notification'],
+                summary: 'Xóa một thông báo',
+                description: `
+                    Xóa vĩnh viễn một thông báo theo \`id\`.
+                    
+                    - User chỉ được xóa thông báo của chính mình; nếu \`id\` không thuộc user hiện tại → 404.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của thông báo (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Xóa thông báo thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã xóa thông báo',
+                                    data: {
+                                        deleted: true
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
     },
 }
 
