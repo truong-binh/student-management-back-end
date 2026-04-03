@@ -7,8 +7,8 @@ import { notifyAssignmentDeadline } from '../app/services/notification.service'
  * Tìm các bài tập hết hạn trong vòng 24h tới và gửi thông báo cho SV chưa nộp
  */
 function startDeadlineReminderJob() {
-    // '0 8 * * *' = 8:00 AM mỗi ngày
-    cron.schedule('0 8 * * *', async () => {
+    // '0 1 * * *' = 8:00 AM mỗi ngày + múi giờ
+    cron.schedule('0 1 * * *', async () => {
         console.log('[Cron] Running deadline reminder job...')
 
         try {
