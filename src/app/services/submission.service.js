@@ -5,6 +5,11 @@ import CourseStudent from '../../models/course-student'
 import {abort} from '@/utils/helpers'
 import {OPENAI_API_KEY} from '@/configs'
 import Course from '../../models/course'
+import {
+    notifyStudentFeedback,
+    notifySubmissionGraded,
+    notifyFeedbackReplied,
+} from './notification.service' 
 
 function extractPdfText(buffer) {
     return new Promise((resolve, reject) => {
@@ -300,6 +305,13 @@ class SubmissionService {
 
         await submission.save()
 
+        notifySubmissionGraded({
+            submissionId: submission._id,
+            studentId: submission.student,
+            assignmentId: submission.assignment,
+            score: submission.score,
+        }).catch((err) => console.error('[Notification] notifySubmissionGraded failed:', err))
+
         return submission
     }
 
@@ -337,9 +349,11 @@ class SubmissionService {
         }
 
         const submission = await Submission.findById(submissionId)
+            .populate('student', 'fullName')
+
         if (!submission) abort(404, 'Bài nộp không tồn tại')
 
-        if (submission.student.toString() !== studentId.toString()) {
+        if (submission.student._id.toString() !== studentId.toString()) {
             abort(403, 'Bạn chỉ được phản hồi cho bài nộp của chính mình')
         }
 
@@ -352,8 +366,15 @@ class SubmissionService {
             submittedAt: new Date()
         }
         submission.feedbackStatus = 'PENDING'
-        
+
         await submission.save()
+
+        notifyStudentFeedback({
+            submissionId: submission._id,
+            studentName: submission.student.fullName, 
+            assignmentId: submission.assignment,
+        }).catch((err) => console.error('[Notification] notifyStudentFeedback failed:', err))
+
         return submission
     }
 
@@ -394,6 +415,13 @@ class SubmissionService {
             content: content.trim(),
             repliedAt: new Date()
         }
+
+        notifyFeedbackReplied({
+            submissionId: submission._id,
+            studentId: submission.student,
+            assignmentId: submission.assignment,
+        }).catch((err) => console.error('[Notification] notifyFeedbackReplied failed:', err))
+
         submission.feedbackStatus = 'RESOLVED'
 
         await submission.save()

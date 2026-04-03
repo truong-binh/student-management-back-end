@@ -4,6 +4,7 @@ import createApp from '.'
 import { mongodb } from './configs'
 import executeScheduledTasks from './tasks'
 import { getInterfaceIp } from './utils/helpers'
+import startAllJobs from './tasks'
 
 // Enable source maps
 sourceMapSupport.install()
@@ -18,6 +19,8 @@ async function bootstrap() {
         console.log('✅ Database connection successful!')
 
         const app = createApp()
+
+        startAllJobs()
 
         app.listen(port, host, async () => {
             let displayHostname = host
@@ -47,6 +50,7 @@ async function bootstrap() {
 }
 
 bootstrap()
+
 
 // ESLint auto fix (optional)
 if (process.env.__ESLINT__ === 'true') {
