@@ -3,6 +3,7 @@ import Assignment from '@/models/assignment'
 import Course from '@/models/course'
 import { abort } from '@/utils/helpers'
 import CourseStudent from '@/models/course-student'
+import { notifyAssignmentNew } from './notification.service'
 
 
 const validateObjectId = (id, message = 'Định dạng ID không hợp lệ') => {
@@ -94,6 +95,10 @@ export const createAssignmentService = async (courseId, lecturerId, data) => {
         dueDate: parsedDueDate,
         maxScore: parsedScore
     })
+
+    notifyAssignmentNew(assignment._id).catch((err) =>
+        console.error('[Notification] notifyAssignmentNew failed:', err)
+    )
 
     return formatAssignmentStatus(assignment.toObject())
 }
