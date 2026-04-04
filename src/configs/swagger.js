@@ -47,6 +47,7 @@ const swaggerSpec = {
         { name: 'Auth', description: 'Authentication & Authorization' },
         { name: 'User', description: 'User management' },
         { name: 'Course', description: 'Course management' },
+        { name: 'Syllabus', description: 'Syllabus (Đề cương) APIs' },
         { name: 'Attendance', description: 'Attendance APIs' },
         { name: 'Assignment', description: 'Assignment APIs' },
         { name: 'Submission', description: 'Submission APIs' },
@@ -1460,6 +1461,142 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                     403: { description: 'Không phải giảng viên của lớp này' }
                 }
             }
+        },
+
+        // ==========================================
+        // SYLLABUS APIs
+        // ==========================================
+        '/api/courses/{courseId}/syllabus': {
+            get: {
+                tags: ['Syllabus'],
+                summary: 'Lấy đề cương lớp học',
+                description: 'Cả Giảng viên và Sinh viên của lớp đều xem được',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' },
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy đề cương thành công',
+                        content: {
+                            'application/json': {
+                                schema: {
+                                    type: 'object',
+                                    properties: {
+                                        success: { type: 'boolean' },
+                                        data: {
+                                            type: 'object',
+                                            properties: {
+                                                _id: { type: 'string' },
+                                                courseId: { type: 'string' },
+                                                title: { type: 'string' },
+                                                fileUrl: { type: 'string' },
+                                                publicId: { type: 'string' },
+                                                version: { type: 'number' },
+                                                createdAt: { type: 'string' },
+                                                updatedAt: { type: 'string' },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    404: { description: 'Đề cương không tìm thấy' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            post: {
+                tags: ['Syllabus'],
+                summary: 'Tải lên đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được tải lên',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    files: { type: 'string', format: 'binary' },
+                                    title: { type: 'string' },
+                                },
+                                required: ['files'],
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    201: { description: 'Tải lên thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được tải lên' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            patch: {
+                tags: ['Syllabus'],
+                summary: 'Cập nhật đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được cập nhật. Tự động tăng version',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                requestBody: {
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    files: { type: 'string', format: 'binary' },
+                                    title: { type: 'string' },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được cập nhật' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            delete: {
+                tags: ['Syllabus'],
+                summary: 'Xóa đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được xóa',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được xóa' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
         },
 
         // ==========================================
