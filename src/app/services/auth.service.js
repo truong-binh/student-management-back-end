@@ -97,12 +97,21 @@ export const registerService = async (data) => {
     // 5. Kiểm tra trùng lặp
     const existingEmail = await User.findOne({ email })
     if (existingEmail) {
-        abort(409, 'Email đã tồn tại')
+        if (!existingEmail.emailVerified) {
+            // Chưa xác thực → xóa luôn, cho đăng ký lại (kể cả token còn hạn)
+            await User.deleteOne({ _id: existingEmail._id })
+        } else {
+            abort(409, 'Email đã tồn tại')
+        }
     }
 
     const existingUserCode = await User.findOne({ userCode })
     if (existingUserCode) {
-        abort(409, 'Mã sinh viên đã tồn tại')
+        if (!existingUserCode.emailVerified) {
+            await User.deleteOne({ _id: existingUserCode._id })
+        } else {
+            abort(409, 'Mã sinh viên đã tồn tại')
+        }
     }
 
     // 6. Tạo tài khoản
