@@ -22,7 +22,6 @@ import mongoose from 'mongoose'
 import Attendance from '@/models/attendance'
 import Course from '@/models/course'
 import CourseStudent from '@/models/course-student'
-import User from '@/models/user'
 import { abort } from '@/utils/helpers'
 
 // ─── CONSTANTS ──────────────────────────────────────────────────────────────

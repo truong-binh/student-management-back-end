@@ -1,5 +1,5 @@
 import { announcementService } from '../services/announcement.service.js'
-
+import { notifyAnnouncementNew } from '../services/notification.service'
 
 export const createAnnouncement = async (req, res) => {
     try {
@@ -17,24 +17,25 @@ export const createAnnouncement = async (req, res) => {
             createdBy,
         })
 
+        notifyAnnouncementNew({ courseId, content }).catch((err) =>
+            console.error('[Notification] notifyAnnouncementNew failed:', err)
+        )
+
         res.status(201).json({ success: true, data: newAnnouncement })
     } catch (error) {
         res.status(500).json({ success: false, message: error.message })
     }
 }
 
-
 export const getAnnouncements = async (req, res) => {
     try {
         const { courseId } = req.params
         const announcements = await announcementService.getAnnouncementsByCourseId(courseId)
-        
         res.status(200).json({ success: true, data: announcements })
     } catch (error) {
         res.status(500).json({ success: false, message: error.message })
     }
 }
-
 
 export const deleteAnnouncement = async (req, res) => {
     try {
