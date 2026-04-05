@@ -239,7 +239,6 @@ import sourceMapSupport from 'source-map-support'
 import { spawn } from 'child_process'
 import createApp from '.'
 import { mongodb } from './configs'
-import executeScheduledTasks from './tasks'
 import { getInterfaceIp } from './utils/helpers'
 import startAllJobs from './tasks'
 
@@ -278,8 +277,6 @@ async function bootstrap() {
             )
         })
 
-        // Scheduled tasks
-        executeScheduledTasks()
     } catch (error) {
         console.error('❌ Failed to start server:', error)
         process.exit(1)
@@ -1296,6 +1293,28 @@ class SubmissionController {
             res.json({
                 success: true,
                 message: 'Đã trả lời phản hồi của sinh viên',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async adjustScore(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const lecturerId = req.user.id
+            const { score } = req.body
+    
+            const result = await submissionService.adjustScore({
+                submissionId,
+                lecturerId,
+                newScore: score,
+            })
+    
+            res.json({
+                success: true,
+                message: `Điều chỉnh điểm thành công: ${result.adjusted.oldScore} → ${result.adjusted.newScore}`,
                 data: result,
             })
         } catch (error) {
@@ -3866,10 +3885,21 @@ class SubmissionService {
         return submission
     }
 
-    async getMySubmissions({studentId}) {
-        const submissions = await Submission.find({student: studentId})
-            .populate('assignment', 'title description dueDate course')
-            .sort({createdAt: -1})
+    async getMySubmissions({ studentId }) {
+        const submissions = await Submission.find({ student: studentId })
+            .populate({
+                path: 'assignment',
+                select: 'title description dueDate maxScore fileUrl courseId',
+                populate: {
+                    path: 'courseId',
+                    select: 'courseCode courseName semester credits lecturerId',
+                    populate: {
+                        path: 'lecturerId',
+                        select: 'fullName email',
+                    },
+                },
+            })
+            .sort({ createdAt: -1 })
 
         return submissions
     }
@@ -4138,6 +4168,45 @@ class SubmissionService {
 
         await submission.save()
         return submission
+    }
+
+    async adjustScore({ submissionId, lecturerId, newScore }) {
+        // 1. Validate score
+        if (newScore === null || typeof newScore === 'undefined') {
+            abort(400, 'Điểm mới không được để trống')
+        }
+    
+        const parsedScore = Number(newScore)
+        if (isNaN(parsedScore) || parsedScore < 0) {
+            abort(400, 'Điểm không hợp lệ')
+        }
+    
+        // 2. Lấy submission + verify GV là chủ khóa học
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+    
+        // 3. Bài phải đã được chấm
+        if (submission.status !== 'GRADED') {
+            abort(400, 'Bài nộp chưa được chấm điểm')
+        }
+    
+        // 4. Validate không vượt maxScore
+        const maxScore = submission.assignment?.maxScore ?? 10
+        if (parsedScore > maxScore) {
+            abort(400, `Điểm không được vượt quá điểm tối đa (${maxScore})`)
+        }
+    
+        const oldScore = submission.score
+    
+        // 5. Cập nhật điểm
+        submission.score = parsedScore
+        submission.gradedAt = new Date()
+    
+        await submission.save()
+    
+        return {
+            submission,
+            adjusted: { oldScore, newScore: parsedScore },
+        }
     }
 
     async getFeedbacksByAssignment({ assignmentId, lecturerId }) {
@@ -5976,6 +6045,67 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                     403: { description: 'Không phải giảng viên của lớp này' }
                 }
             }
+        },
+
+        '/api/submissions/{id}/score': {
+            patch: {
+                tags: ['Submission'],
+                summary: 'Giảng viên điều chỉnh điểm bài nộp',
+                description: 'Chỉ LECTURER chủ khóa học được phép thao tác. Bài nộp phải ở trạng thái GRADED.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['score'],
+                                properties: {
+                                    score: {
+                                        type: 'number',
+                                        example: 8.5,
+                                        description: 'Điểm mới (0 ≤ score ≤ maxScore)',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: {
+                        description: 'Điều chỉnh điểm thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Điều chỉnh điểm thành công: 6 → 8.5',
+                                    data: {
+                                        adjusted: { oldScore: 6, newScore: 8.5 },
+                                        submission: {
+                                            _id: '...',
+                                            score: 8.5,
+                                            status: 'GRADED',
+                                            gradedAt: '2025-05-01T10:00:00.000Z',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: { description: 'Bài nộp chưa được chấm điểm hoặc điểm không hợp lệ' },
+                    403: { description: 'Không phải giảng viên của lớp này' },
+                    404: { description: 'Không tìm thấy bài nộp' },
+                },
+            },
         },
 
         '/api/assignments/{id}/feedbacks': {
@@ -8041,6 +8171,13 @@ submissionRoute.post(
     authMiddleware,
     authorize('LECTURER'),
     submissionController.replyFeedback
+)
+
+submissionRoute.patch(
+    '/submissions/:id/score',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.adjustScore
 )
 
 submissionRoute.get(
