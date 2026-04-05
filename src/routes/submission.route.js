@@ -68,6 +68,13 @@ submissionRoute.post(
     submissionController.replyFeedback
 )
 
+submissionRoute.patch(
+    '/submissions/:id/score',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.adjustScore
+)
+
 submissionRoute.get(
     '/assignments/:id/feedbacks',
     authMiddleware,
