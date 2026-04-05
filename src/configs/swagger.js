@@ -1441,6 +1441,67 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
             }
         },
 
+        '/api/submissions/{id}/score': {
+            patch: {
+                tags: ['Submission'],
+                summary: 'Giảng viên điều chỉnh điểm bài nộp',
+                description: 'Chỉ LECTURER chủ khóa học được phép thao tác. Bài nộp phải ở trạng thái GRADED.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['score'],
+                                properties: {
+                                    score: {
+                                        type: 'number',
+                                        example: 8.5,
+                                        description: 'Điểm mới (0 ≤ score ≤ maxScore)',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: {
+                        description: 'Điều chỉnh điểm thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Điều chỉnh điểm thành công: 6 → 8.5',
+                                    data: {
+                                        adjusted: { oldScore: 6, newScore: 8.5 },
+                                        submission: {
+                                            _id: '...',
+                                            score: 8.5,
+                                            status: 'GRADED',
+                                            gradedAt: '2025-05-01T10:00:00.000Z',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: { description: 'Bài nộp chưa được chấm điểm hoặc điểm không hợp lệ' },
+                    403: { description: 'Không phải giảng viên của lớp này' },
+                    404: { description: 'Không tìm thấy bài nộp' },
+                },
+            },
+        },
+
         '/api/assignments/{id}/feedbacks': {
             get: {
                 tags: ['Submission'],

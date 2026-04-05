@@ -188,6 +188,28 @@ class SubmissionController {
         }
     }
 
+    async adjustScore(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const lecturerId = req.user.id
+            const { score } = req.body
+    
+            const result = await submissionService.adjustScore({
+                submissionId,
+                lecturerId,
+                newScore: score,
+            })
+    
+            res.json({
+                success: true,
+                message: `Điều chỉnh điểm thành công: ${result.adjusted.oldScore} → ${result.adjusted.newScore}`,
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
     async getFeedbacksByAssignment(req, res, next) {
         try {
             const assignmentId = req.params.id

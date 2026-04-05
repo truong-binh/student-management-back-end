@@ -439,6 +439,45 @@ class SubmissionService {
         return submission
     }
 
+    async adjustScore({ submissionId, lecturerId, newScore }) {
+        // 1. Validate score
+        if (newScore === null || typeof newScore === 'undefined') {
+            abort(400, 'Điểm mới không được để trống')
+        }
+    
+        const parsedScore = Number(newScore)
+        if (isNaN(parsedScore) || parsedScore < 0) {
+            abort(400, 'Điểm không hợp lệ')
+        }
+    
+        // 2. Lấy submission + verify GV là chủ khóa học
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+    
+        // 3. Bài phải đã được chấm
+        if (submission.status !== 'GRADED') {
+            abort(400, 'Bài nộp chưa được chấm điểm')
+        }
+    
+        // 4. Validate không vượt maxScore
+        const maxScore = submission.assignment?.maxScore ?? 10
+        if (parsedScore > maxScore) {
+            abort(400, `Điểm không được vượt quá điểm tối đa (${maxScore})`)
+        }
+    
+        const oldScore = submission.score
+    
+        // 5. Cập nhật điểm
+        submission.score = parsedScore
+        submission.gradedAt = new Date()
+    
+        await submission.save()
+    
+        return {
+            submission,
+            adjusted: { oldScore, newScore: parsedScore },
+        }
+    }
+
     async getFeedbacksByAssignment({ assignmentId, lecturerId }) {
         const assignment = await Assignment.findById(assignmentId).lean()
         if (!assignment) {
