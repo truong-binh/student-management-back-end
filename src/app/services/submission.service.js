@@ -154,10 +154,21 @@ class SubmissionService {
         return submission
     }
 
-    async getMySubmissions({studentId}) {
-        const submissions = await Submission.find({student: studentId})
-            .populate('assignment', 'title description dueDate course')
-            .sort({createdAt: -1})
+    async getMySubmissions({ studentId }) {
+        const submissions = await Submission.find({ student: studentId })
+            .populate({
+                path: 'assignment',
+                select: 'title description dueDate maxScore fileUrl courseId',
+                populate: {
+                    path: 'courseId',
+                    select: 'courseCode courseName semester credits lecturerId',
+                    populate: {
+                        path: 'lecturerId',
+                        select: 'fullName email',
+                    },
+                },
+            })
+            .sort({ createdAt: -1 })
 
         return submissions
     }
