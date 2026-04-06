@@ -4,6 +4,7 @@ import Assignment from '../../models/assignment'
 import Course from '../../models/course'
 import Submission from '../../models/submission'
 import { abort } from '@/utils/helpers'
+import mongoose from 'mongoose'
 
 // ─────────────────────────────────────────────
 // Helper nội bộ
@@ -252,8 +253,13 @@ export async function getNotificationsService(userId, query = {}) {
 }
 
 export async function markAsReadService(notificationId, userId) {
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
+    }
+
     const notification = await Notification.findOne({ _id: notificationId, user: userId })
     if (!notification) abort(404, 'Không tìm thấy thông báo')
+
     notification.isRead = true
     await notification.save()
     return notification
@@ -268,7 +274,12 @@ export async function markAllAsReadService(userId) {
 }
 
 export async function deleteNotificationService(notificationId, userId) {
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
+    }
+
     const notification = await Notification.findOneAndDelete({ _id: notificationId, user: userId })
+
     if (!notification) abort(404, 'Không tìm thấy thông báo hoặc bạn không có quyền xóa')
     return { deleted: true }
 }
