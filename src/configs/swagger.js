@@ -2352,8 +2352,6 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                     
                     - Trả về \`modifiedCount\` — số lượng thông báo được cập nhật.
                     - Nếu không có thông báo chưa đọc, \`modifiedCount = 0\`.
-                    
-                    > ⚠️ Route này phải được khai báo **trước** \`PATCH /api/notifications/:id/read\` để tránh bị Express nhận nhầm \`read-all\` là \`id\`.
                             `,
                 security: [{ BearerAuth: [] }],
                 responses: {
