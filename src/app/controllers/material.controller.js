@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import Course from '@/models/course' // Nhớ trỏ đúng đường dẫn Model của bạn
 import CourseStudent from '../../models/course-student'
 import { materialService } from '../services/material.service.js'
+import { notifyMaterialNew } from '../services/notification.service'
 
 // Helper chống XSS
 const sanitizeText = (text) => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -57,10 +58,15 @@ export const uploadMaterials = async (req, res) => {
                 publicId: file.filename,           
                 type: ext,                         
             }
-            
+
             const newMaterial = await materialService.createMaterial(materialData)
             materials.push(newMaterial)
+            titles.push(materialTitle)
         }
+
+        notifyMaterialNew({ courseId, titles }).catch((err) =>
+            console.error('[Notification] notifyMaterialNew failed:', err)
+        )
 
         res.status(201).json({ success: true, data: materials })
     } catch (error) {
@@ -101,7 +107,6 @@ export const getMaterials = async (req, res) => {
         }
 
         const materials = await materialService.getMaterialsByCourseId(courseId)
-        
         res.status(200).json({ success: true, data: materials })
     } catch (error) {
         res.status(500).json({ success: false, message: error.message })
@@ -187,7 +192,6 @@ export const deleteMaterial = async (req, res) => {
         // Lỗi này xảy ra ở Service khi Cloudinary tìm không ra file. 
         // Ta xử lý triệt để logic xóa ở Service là xong.
         await materialService.deleteMaterial(materialId)
-
         res.status(200).json({ success: true, message: 'Đã xóa tài liệu thành công' })
     } catch (error) {
         res.status(500).json({ success: false, message: error.message })

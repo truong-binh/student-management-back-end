@@ -50,6 +50,10 @@ export const createAnnouncement = async (req, res) => {
             createdBy: userId,
         })
 
+        notifyAnnouncementNew({ courseId, content }).catch((err) =>
+            console.error('[Notification] notifyAnnouncementNew failed:', err)
+        )
+
         res.status(201).json({ success: true, data: newAnnouncement })
     } catch (error) {
         // Mongoose văng lỗi vào catch thì sẽ là lỗi server thực sự (chống NoSQL Injection)
@@ -92,7 +96,6 @@ export const getAnnouncements = async (req, res) => {
         }
 
         const announcements = await announcementService.getAnnouncementsByCourseId(courseId)
-        
         res.status(200).json({ success: true, data: announcements })
     } catch (error) {
         res.status(500).json({ success: false, message: error.message })

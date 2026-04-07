@@ -37,7 +37,6 @@ submissionRoute.get(
 submissionRoute.post(
     '/submissions/:id/grade/ai',
     authMiddleware,
-    authorize('LECTURER'),
     submissionController.gradeSubmissionAI
 )
 
@@ -67,6 +66,13 @@ submissionRoute.post(
     authMiddleware,
     authorize('LECTURER'),
     submissionController.replyFeedback
+)
+
+submissionRoute.patch(
+    '/submissions/:id/score',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.adjustScore
 )
 
 submissionRoute.get(

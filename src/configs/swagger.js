@@ -47,9 +47,11 @@ const swaggerSpec = {
         { name: 'Auth', description: 'Authentication & Authorization' },
         { name: 'User', description: 'User management' },
         { name: 'Course', description: 'Course management' },
+        { name: 'Syllabus', description: 'Syllabus (Đề cương) APIs' },
         { name: 'Attendance', description: 'Attendance APIs' },
         { name: 'Assignment', description: 'Assignment APIs' },
         { name: 'Submission', description: 'Submission APIs' },
+        { name: 'Notification', description: 'Notification APIs' }, 
         { name: 'Test', description: 'Testing APIs' },
     ],
 
@@ -1260,11 +1262,11 @@ Nộp bài cho một assignment cụ thể.
         '/api/submissions/{id}/grade/ai': {
             post: {
                 tags: ['Submission'],
-                summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên)',
+                summary: 'Chấm điểm tự động bằng AI cho một bài nộp (Giảng viên và SV nộp bài đó)',
                 description: `
 Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện tại chỉ hỗ trợ file .txt).
 
-- Chỉ giảng viên (LECTURER) được phép gọi API này.
+- Chỉ giảng viên (LECTURER và SV nộp bài đó) được phép gọi API này.
 - Kết quả sẽ cập nhật trực tiếp vào bài nộp: score, aiFeedback, status = 'GRADED'.
                 `,
                 security: [{ BearerAuth: [] }],
@@ -1439,6 +1441,67 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
             }
         },
 
+        '/api/submissions/{id}/score': {
+            patch: {
+                tags: ['Submission'],
+                summary: 'Giảng viên điều chỉnh điểm bài nộp',
+                description: 'Chỉ LECTURER chủ khóa học được phép thao tác. Bài nộp phải ở trạng thái GRADED.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['score'],
+                                properties: {
+                                    score: {
+                                        type: 'number',
+                                        example: 8.5,
+                                        description: 'Điểm mới (0 ≤ score ≤ maxScore)',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: {
+                        description: 'Điều chỉnh điểm thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Điều chỉnh điểm thành công: 6 → 8.5',
+                                    data: {
+                                        adjusted: { oldScore: 6, newScore: 8.5 },
+                                        submission: {
+                                            _id: '...',
+                                            score: 8.5,
+                                            status: 'GRADED',
+                                            gradedAt: '2025-05-01T10:00:00.000Z',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: { description: 'Bài nộp chưa được chấm điểm hoặc điểm không hợp lệ' },
+                    403: { description: 'Không phải giảng viên của lớp này' },
+                    404: { description: 'Không tìm thấy bài nộp' },
+                },
+            },
+        },
+
         '/api/assignments/{id}/feedbacks': {
             get: {
                 tags: ['Submission'],
@@ -1459,6 +1522,142 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                     403: { description: 'Không phải giảng viên của lớp này' }
                 }
             }
+        },
+
+        // ==========================================
+        // SYLLABUS APIs
+        // ==========================================
+        '/api/courses/{courseId}/syllabus': {
+            get: {
+                tags: ['Syllabus'],
+                summary: 'Lấy đề cương lớp học',
+                description: 'Cả Giảng viên và Sinh viên của lớp đều xem được',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' },
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy đề cương thành công',
+                        content: {
+                            'application/json': {
+                                schema: {
+                                    type: 'object',
+                                    properties: {
+                                        success: { type: 'boolean' },
+                                        data: {
+                                            type: 'object',
+                                            properties: {
+                                                _id: { type: 'string' },
+                                                courseId: { type: 'string' },
+                                                title: { type: 'string' },
+                                                fileUrl: { type: 'string' },
+                                                publicId: { type: 'string' },
+                                                version: { type: 'number' },
+                                                createdAt: { type: 'string' },
+                                                updatedAt: { type: 'string' },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    404: { description: 'Đề cương không tìm thấy' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            post: {
+                tags: ['Syllabus'],
+                summary: 'Tải lên đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được tải lên',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    files: { type: 'string', format: 'binary' },
+                                    title: { type: 'string' },
+                                },
+                                required: ['files'],
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    201: { description: 'Tải lên thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được tải lên' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            patch: {
+                tags: ['Syllabus'],
+                summary: 'Cập nhật đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được cập nhật. Tự động tăng version',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                requestBody: {
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    files: { type: 'string', format: 'binary' },
+                                    title: { type: 'string' },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được cập nhật' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            delete: {
+                tags: ['Syllabus'],
+                summary: 'Xóa đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được xóa',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được xóa' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
         },
 
         // ==========================================
@@ -2054,7 +2253,218 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                     404: { description: 'Không tìm thấy tài liệu' }
                 }
             }
-        }
+        },
+        '/api/notifications': {
+            get: {
+                tags: ['Notification'],
+                summary: 'Lấy danh sách thông báo của user',
+                description: `
+                    Lấy danh sách thông báo của user đang đăng nhập, có hỗ trợ phân trang và filter.
+                    
+                    - Mỗi user chỉ thấy thông báo của chính mình (filter theo token).
+                    - Kết quả trả về kèm \`unreadCount\` — số thông báo chưa đọc.
+                    - Sắp xếp theo thời gian tạo mới nhất lên đầu.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'page',
+                        in: 'query',
+                        schema: { type: 'integer', default: 1, minimum: 1 },
+                        description: 'Trang hiện tại'
+                    },
+                    {
+                        name: 'limit',
+                        in: 'query',
+                        schema: { type: 'integer', default: 20, minimum: 1 },
+                        description: 'Số thông báo mỗi trang'
+                    },
+                    {
+                        name: 'type',
+                        in: 'query',
+                        schema: {
+                            type: 'string',
+                            enum: [
+                                'ASSIGNMENT_NEW',
+                                'ASSIGNMENT_DEADLINE',
+                                'SUBMISSION_GRADED',
+                                'STUDENT_FEEDBACK',
+                                'FEEDBACK_REPLIED'
+                            ]
+                        },
+                        description: 'Lọc theo loại thông báo'
+                    },
+                    {
+                        name: 'isRead',
+                        in: 'query',
+                        schema: { type: 'boolean' },
+                        description: 'Lọc theo trạng thái đã đọc / chưa đọc'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách thông báo thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách thông báo thành công',
+                                    data: {
+                                        notifications: [
+                                            {
+                                                _id: '6627ab1f3e4f1a0012345678',
+                                                user: '65f2ab1f3e4f1a0087654321',
+                                                type: 'ASSIGNMENT_NEW',
+                                                title: '📚 Bài tập mới: Bài tập tuần 1',
+                                                message: 'Lớp KTLT01 vừa có bài tập mới. Hạn nộp: 23:59 20/04/2026.',
+                                                isRead: false,
+                                                metadata: {
+                                                    courseId: '65f1aa1f3e4f1a0087651111',
+                                                    assignmentId: '65f1bb1f3e4f1a0087652222'
+                                                },
+                                                createdAt: '2026-04-01T08:00:00.000Z',
+                                                updatedAt: '2026-04-01T08:00:00.000Z'
+                                            }
+                                        ],
+                                        unreadCount: 5,
+                                        pagination: {
+                                            page: 1,
+                                            limit: 20,
+                                            total: 12,
+                                            totalPages: 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/read-all': {
+            patch: {
+                tags: ['Notification'],
+                summary: 'Đánh dấu tất cả thông báo là đã đọc',
+                description: `
+                    Đánh dấu toàn bộ thông báo chưa đọc của user đang đăng nhập thành đã đọc.
+                    
+                    - Trả về \`modifiedCount\` — số lượng thông báo được cập nhật.
+                    - Nếu không có thông báo chưa đọc, \`modifiedCount = 0\`.
+                            `,
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Đánh dấu tất cả thông báo đã đọc thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã đánh dấu 5 thông báo là đã đọc',
+                                    data: {
+                                        modifiedCount: 5
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/{id}/read': {
+            patch: {
+                tags: ['Notification'],
+                summary: 'Đánh dấu một thông báo là đã đọc',
+                description: `
+                    Đánh dấu đã đọc cho một thông báo cụ thể theo \`id\`.
+                    
+                    - User chỉ được đánh dấu thông báo của chính mình; nếu \`id\` không thuộc user hiện tại → 404.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của thông báo (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Đánh dấu đã đọc thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã đánh dấu thông báo là đã đọc',
+                                    data: {
+                                        _id: '6627ab1f3e4f1a0012345678',
+                                        user: '65f2ab1f3e4f1a0087654321',
+                                        type: 'SUBMISSION_GRADED',
+                                        title: '✅ Bài tập đã được chấm điểm',
+                                        message: 'Bài "Bài tập tuần 1" của bạn đã được chấm. Điểm: 8.5/10.',
+                                        isRead: true,
+                                        metadata: {
+                                            courseId: '65f1aa1f3e4f1a0087651111',
+                                            assignmentId: '65f1bb1f3e4f1a0087652222',
+                                            submissionId: '65f1cc1f3e4f1a0087653333'
+                                        },
+                                        createdAt: '2026-04-01T08:00:00.000Z',
+                                        updatedAt: '2026-04-03T10:30:00.000Z'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/{id}': {
+            delete: {
+                tags: ['Notification'],
+                summary: 'Xóa một thông báo',
+                description: `
+                    Xóa vĩnh viễn một thông báo theo \`id\`.
+                    
+                    - User chỉ được xóa thông báo của chính mình; nếu \`id\` không thuộc user hiện tại → 404.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của thông báo (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Xóa thông báo thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã xóa thông báo',
+                                    data: {
+                                        deleted: true
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
     },
 }
 

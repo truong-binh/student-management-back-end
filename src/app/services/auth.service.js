@@ -10,7 +10,45 @@ import {
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
 } from '@/configs'
-import {abort, generateToken} from '@/utils/helpers'
+import { abort, generateToken } from '@/utils/helpers'
+
+// ─────────────────────────────────────────────
+// Helper: parse email PTIT → { year, number }
+// Email format: ten.b{year}{dept}{number}@stu.ptit.edu.vn
+// Ví dụ: binhta.b23cc029@stu.ptit.edu.vn → year='23', number='029'
+// ─────────────────────────────────────────────
+function parseEmailPTIT(email) {
+    // Lấy phần local trước @
+    const local = email.split('@')[0] // 'binhta.b23cc029'
+    const parts = local.split('.')    // ['binhta', 'b23cc029']
+
+    // Phần cuối chứa khóa + khoa + số
+    const codePart = parts[parts.length - 1] // 'b23cc029'
+
+    // Regex: b{2 chữ số năm}{chữ cái khoa}{3 chữ số}
+    // b23cc029 → year=23, number=029
+    const match = codePart.match(/^b(\d{2})[a-z]+(\d{3})$/i)
+    if (!match) return null
+
+    return {
+        year: match[1],   // '23'
+        number: match[2], // '029'
+    }
+}
+
+// Helper: parse userCode PTIT → { year, number }
+// UserCode format: B{year}D{dept}{number}
+// Ví dụ: B23DCCC029 → year='23', number='029'
+function parseUserCode(userCode) {
+    // B23DCCC029 → B + 23 + D + CCC + 029
+    const match = userCode.match(/^B(\d{2})D[A-Z]+(\d{3})$/i)
+    if (!match) return null
+
+    return {
+        year: match[1],   // '23'
+        number: match[2], // '029'
+    }
+}
 
 /**
  * ===============================
@@ -18,26 +56,65 @@ import {abort, generateToken} from '@/utils/helpers'
  * ===============================
  */
 export const registerService = async (data) => {
-    const {userCode, userCodeYear, email, password, fullName, className, birthDate} = data
+    const { userCode, userCodeYear, email, password, fullName, className, birthDate } = data
 
+    // 1. Kiểm tra trường bắt buộc
     if (!userCode || !userCodeYear || !email || !password || !fullName) {
         abort(400, 'Thiếu thông tin đăng ký')
     }
 
+    // 2. Validate mật khẩu tối thiểu 6 ký tự
+    if (password.length < 6) {
+        abort(400, 'Mật khẩu phải có ít nhất 6 ký tự')
+    }
+
+    // 3. Validate email đúng đuôi PTIT
     if (!email.endsWith('@stu.ptit.edu.vn')) {
         abort(400, 'Email phải có đuôi @stu.ptit.edu.vn')
     }
 
-    const existingEmail = await User.findOne({email})
+    // 4. Validate email khớp với mã sinh viên
+    const emailParsed = parseEmailPTIT(email)
+    const userCodeParsed = parseUserCode(userCode)
+
+    if (!emailParsed) {
+        abort(400, 'Định dạng email không hợp lệ. Nhập đúng mail PTIT của bạn')
+    }
+
+    if (!userCodeParsed) {
+        abort(400, 'Định dạng mã sinh viên không hợp lệ. Ví dụ: B23DCCC001')
+    }
+
+    // Khóa (năm) và số thứ tự phải khớp giữa email và mã sinh viên
+    if (emailParsed.year !== userCodeParsed.year) {
+        abort(400, `Khóa trong email (B${emailParsed.year}) không khớp với mã sinh viên (B${userCodeParsed.year})`)
+    }
+
+    if (emailParsed.number !== userCodeParsed.number) {
+        abort(400, `Số thứ tự trong email (${emailParsed.number}) không khớp với mã sinh viên (${userCodeParsed.number})`)
+    }
+
+    // 5. Kiểm tra trùng lặp
+    const existingEmail = await User.findOne({ email })
     if (existingEmail) {
-        abort(409, 'Email đã tồn tại')
+        if (!existingEmail.emailVerified) {
+            // Chưa xác thực → xóa luôn, cho đăng ký lại (kể cả token còn hạn)
+            await User.deleteOne({ _id: existingEmail._id })
+        } else {
+            abort(409, 'Email đã tồn tại')
+        }
     }
 
-    const existingUserCode = await User.findOne({userCode})
+    const existingUserCode = await User.findOne({ userCode })
     if (existingUserCode) {
-        abort(409, 'Mã sinh viên đã tồn tại')
+        if (!existingUserCode.emailVerified) {
+            await User.deleteOne({ _id: existingUserCode._id })
+        } else {
+            abort(409, 'Mã sinh viên đã tồn tại')
+        }
     }
 
+    // 6. Tạo tài khoản
     const hashedPassword = await bcrypt.hash(password, 10)
     const verificationToken = crypto.randomBytes(32).toString('hex')
 
@@ -75,14 +152,14 @@ export const registerService = async (data) => {
                     <td align="center">
                     <table width="600" cellpadding="0" cellspacing="0"
                     style="background:#ffffff;border-radius:10px;padding:40px;box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-    
+
                     <tr>
                     <td align="center">
                     <h2 style="margin:0;color:#1a237e;">STUDENT MANAGEMENT SYSTEM</h2>
                     <p style="color:#666;margin-top:8px;">Hệ thống quản lý sinh viên</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td style="padding-top:30px;color:#333;font-size:16px;line-height:1.6;">
                     <p>Xin chào <strong>${fullName}</strong>,</p>
@@ -90,7 +167,7 @@ export const registerService = async (data) => {
                     <p>Vui lòng nhấn nút bên dưới để xác thực email và kích hoạt tài khoản của bạn.</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td align="center" style="padding:30px 0;">
                     <a href="${verifyLink}"
@@ -101,27 +178,27 @@ export const registerService = async (data) => {
                     </a>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td style="color:#666;font-size:14px;line-height:1.6;">
                     <p>Liên kết này sẽ hết hạn sau <strong>24 giờ</strong>.</p>
                     <p>Nếu bạn không thực hiện đăng ký, vui lòng bỏ qua email này.</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td style="padding-top:20px;border-top:1px solid #eee;color:#999;font-size:13px;">
                     <p>Nếu nút trên không hoạt động, hãy sao chép link sau vào trình duyệt:</p>
                     <p style="word-break:break-all;color:#1a237e;">${verifyLink}</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td align="center" style="padding-top:30px;color:#aaa;font-size:12px;">
                     © ${new Date().getFullYear()} Student Management System. All rights reserved.
                     </td>
                     </tr>
-    
+
                     </table>
                     </td>
                     </tr>
@@ -139,6 +216,7 @@ export const registerService = async (data) => {
 
     return true
 }
+
 /**
  * ===============================
  * VERIFY EMAIL
@@ -151,7 +229,7 @@ export const verifyEmailService = async (token) => {
 
     const user = await User.findOne({
         verificationToken: token,
-        verificationTokenExpires: {$gt: Date.now()},
+        verificationTokenExpires: { $gt: Date.now() },
     })
 
     if (!user) {
@@ -173,8 +251,8 @@ export const verifyEmailService = async (token) => {
  * LOGIN
  * ===============================
  */
-export const loginService = async ({email, password}) => {
-    const user = await User.findOne({email})
+export const loginService = async ({ email, password }) => {
+    const user = await User.findOne({ email })
 
     if (!user) {
         throw new Error('Email hoặc mật khẩu không đúng')
@@ -222,7 +300,6 @@ export const loginService = async ({email, password}) => {
  * ===============================
  */
 export const forgotPasswordService = async (email) => {
-
     if (!email) {
         throw new Error('Email không hợp lệ')
     }
@@ -255,7 +332,7 @@ export const forgotPasswordService = async (email) => {
                 </h2>
 
                 <p style="font-size:15px; color:#555;">
-                    Xin chào,
+                    Xin chào <strong>${user.fullName}</strong>,
                 </p>
 
                 <p style="font-size:15px; color:#555;">
@@ -309,14 +386,18 @@ export const forgotPasswordService = async (email) => {
  * ===============================
  */
 export const resetPasswordService = async (token, newPassword) => {
-
     if (!token || !newPassword) {
         throw new Error('Token hoặc mật khẩu không hợp lệ')
     }
 
+    // Validate mật khẩu mới tối thiểu 6 ký tự
+    if (newPassword.length < 6) {
+        throw new Error('Mật khẩu phải có ít nhất 6 ký tự')
+    }
+
     const user = await User.findOne({
         resetPasswordToken: token,
-        resetPasswordExpires: { $gt: Date.now() }
+        resetPasswordExpires: { $gt: Date.now() },
     })
 
     if (!user) {
@@ -334,10 +415,19 @@ export const resetPasswordService = async (token, newPassword) => {
     return true
 }
 
+/**
+ * ===============================
+ * CHANGE PASSWORD
+ * ===============================
+ */
 export const changePasswordService = async (userId, oldPassword, newPassword) => {
-
     if (!oldPassword || !newPassword) {
         throw new Error('Thiếu mật khẩu')
+    }
+
+    // Validate mật khẩu mới tối thiểu 6 ký tự
+    if (newPassword.length < 6) {
+        throw new Error('Mật khẩu mới phải có ít nhất 6 ký tự')
     }
 
     const user = await User.findById(userId)

@@ -92,11 +92,11 @@ class SubmissionController {
     async gradeSubmissionAI(req, res, next) {
         try {
             const {id} = req.params
-            const lecturerId = req.user.id
+            const user = req.user 
 
             const result = await submissionService.gradeSubmissionAI({
                 submissionId: id,
-                lecturerId, 
+                user, 
             })
 
             res.json({
@@ -181,6 +181,28 @@ class SubmissionController {
             res.json({
                 success: true,
                 message: 'Đã trả lời phản hồi của sinh viên',
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async adjustScore(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const lecturerId = req.user.id
+            const { score } = req.body
+    
+            const result = await submissionService.adjustScore({
+                submissionId,
+                lecturerId,
+                newScore: score,
+            })
+    
+            res.json({
+                success: true,
+                message: `Điều chỉnh điểm thành công: ${result.adjusted.oldScore} → ${result.adjusted.newScore}`,
                 data: result,
             })
         } catch (error) {

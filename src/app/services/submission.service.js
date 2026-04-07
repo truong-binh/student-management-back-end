@@ -5,6 +5,11 @@ import CourseStudent from '../../models/course-student'
 import {abort} from '@/utils/helpers'
 import {OPENAI_API_KEY} from '@/configs'
 import Course from '../../models/course'
+import {
+    notifyStudentFeedback,
+    notifySubmissionGraded,
+    notifyFeedbackReplied,
+} from './notification.service' 
 
 function extractPdfText(buffer) {
     return new Promise((resolve, reject) => {
@@ -47,6 +52,40 @@ async function getSubmissionAndVerifyLecturer(submissionId, lecturerId) {
 
     if (course.lecturerId.toString() !== lecturerId.toString()) {
         abort(403, 'Bạn không phải giảng viên của khóa học này')
+    }
+
+    return submission
+}
+
+// Thêm hàm helper mới (đặt cạnh getSubmissionAndVerifyLecturer hiện có):
+async function getSubmissionAndVerifyAccess(submissionId, user) {
+    const userId = user.id || user._id
+    const role = user.role?.toUpperCase()
+
+    const submission = await Submission.findById(submissionId)
+        .populate('assignment', 'title description dueDate maxScore fileUrl courseId')
+        .populate('student', 'fullName email userCode')
+
+    if (!submission) {
+        abort(404, 'Bài nộp không tồn tại')
+    }
+
+    if (role === 'LECTURER') {
+        // Giảng viên: phải là chủ khóa học
+        const course = await Course.findById(submission.assignment.courseId).lean()
+        if (!course) {
+            abort(404, 'Khóa học của bài tập này đã bị xóa')
+        }
+        if (course.lecturerId.toString() !== userId.toString()) {
+            abort(403, 'Bạn không phải giảng viên của khóa học này')
+        }
+    } else if (role === 'STUDENT') {
+        // Sinh viên: chỉ được chấm bài của chính mình
+        if (submission.student._id.toString() !== userId.toString()) {
+            abort(403, 'Bạn chỉ có thể chấm điểm bài nộp của chính mình')
+        }
+    } else {
+        abort(403, 'Bạn không có quyền thực hiện thao tác này')
     }
 
     return submission
@@ -115,16 +154,27 @@ class SubmissionService {
         return submission
     }
 
-    async getMySubmissions({studentId}) {
-        const submissions = await Submission.find({student: studentId})
-            .populate('assignment', 'title description dueDate course')
-            .sort({createdAt: -1})
+    async getMySubmissions({ studentId }) {
+        const submissions = await Submission.find({ student: studentId })
+            .populate({
+                path: 'assignment',
+                select: 'title description dueDate maxScore fileUrl courseId',
+                populate: {
+                    path: 'courseId',
+                    select: 'courseCode courseName semester credits lecturerId',
+                    populate: {
+                        path: 'lecturerId',
+                        select: 'fullName email',
+                    },
+                },
+            })
+            .sort({ createdAt: -1 })
 
         return submissions
     }
 
-    async gradeSubmissionAI({submissionId, lecturerId}) {
-        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+    async gradeSubmissionAI({submissionId, user}) {
+        const submission = await getSubmissionAndVerifyAccess(submissionId, user)
 
         if (!submission) {
             abort(404, 'Bài nộp không tồn tại')
@@ -266,6 +316,13 @@ class SubmissionService {
 
         await submission.save()
 
+        notifySubmissionGraded({
+            submissionId: submission._id,
+            studentId: submission.student,
+            assignmentId: submission.assignment,
+            score: submission.score,
+        }).catch((err) => console.error('[Notification] notifySubmissionGraded failed:', err))
+
         return submission
     }
 
@@ -303,9 +360,11 @@ class SubmissionService {
         }
 
         const submission = await Submission.findById(submissionId)
+            .populate('student', 'fullName')
+
         if (!submission) abort(404, 'Bài nộp không tồn tại')
 
-        if (submission.student.toString() !== studentId.toString()) {
+        if (submission.student._id.toString() !== studentId.toString()) {
             abort(403, 'Bạn chỉ được phản hồi cho bài nộp của chính mình')
         }
 
@@ -318,8 +377,15 @@ class SubmissionService {
             submittedAt: new Date()
         }
         submission.feedbackStatus = 'PENDING'
-        
+
         await submission.save()
+
+        notifyStudentFeedback({
+            submissionId: submission._id,
+            studentName: submission.student.fullName, 
+            assignmentId: submission.assignment,
+        }).catch((err) => console.error('[Notification] notifyStudentFeedback failed:', err))
+
         return submission
     }
 
@@ -360,10 +426,56 @@ class SubmissionService {
             content: content.trim(),
             repliedAt: new Date()
         }
+
+        notifyFeedbackReplied({
+            submissionId: submission._id,
+            studentId: submission.student,
+            assignmentId: submission.assignment,
+        }).catch((err) => console.error('[Notification] notifyFeedbackReplied failed:', err))
+
         submission.feedbackStatus = 'RESOLVED'
 
         await submission.save()
         return submission
+    }
+
+    async adjustScore({ submissionId, lecturerId, newScore }) {
+        // 1. Validate score
+        if (newScore === null || typeof newScore === 'undefined') {
+            abort(400, 'Điểm mới không được để trống')
+        }
+    
+        const parsedScore = Number(newScore)
+        if (isNaN(parsedScore) || parsedScore < 0) {
+            abort(400, 'Điểm không hợp lệ')
+        }
+    
+        // 2. Lấy submission + verify GV là chủ khóa học
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+    
+        // 3. Bài phải đã được chấm
+        if (submission.status !== 'GRADED') {
+            abort(400, 'Bài nộp chưa được chấm điểm')
+        }
+    
+        // 4. Validate không vượt maxScore
+        const maxScore = submission.assignment?.maxScore ?? 10
+        if (parsedScore > maxScore) {
+            abort(400, `Điểm không được vượt quá điểm tối đa (${maxScore})`)
+        }
+    
+        const oldScore = submission.score
+    
+        // 5. Cập nhật điểm
+        submission.score = parsedScore
+        submission.gradedAt = new Date()
+    
+        await submission.save()
+    
+        return {
+            submission,
+            adjusted: { oldScore, newScore: parsedScore },
+        }
     }
 
     async getFeedbacksByAssignment({ assignmentId, lecturerId }) {
