@@ -10,6 +10,10 @@ const getAnnouncementsByCourseId = async (courseId) => {
         .populate('createdBy', 'name avatar')
 }
 
+const getAnnouncementById = async (annoId) => {
+    return await Announcement.findById(annoId)
+}
+
 
 const deleteAnnouncement = async (annoId) => {
     return await Announcement.findByIdAndDelete(annoId)
@@ -18,5 +22,6 @@ const deleteAnnouncement = async (annoId) => {
 export const announcementService = {
     createAnnouncement,
     getAnnouncementsByCourseId,
+    getAnnouncementById,
     deleteAnnouncement,
 }
