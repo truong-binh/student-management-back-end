@@ -34,8 +34,9 @@ class AnnouncementService {
             createdBy: userId,
         })
 
-        // Gửi thông báo (nếu bạn có tính năng này)
-        // await notifyAnnouncementNew(newAnnouncement)
+        notifyAnnouncementNew({ courseId, content }).catch((err) =>
+            console.error('[Notification] notifyAnnouncementNew failed:', err)
+        )
 
         return newAnnouncement
     }

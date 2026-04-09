@@ -82,11 +82,13 @@ student-management-back-end/
 │   ├── providers/
 │   │   └── sendgrid.provider.js
 │   ├── routes/
+│   │   ├── announcement.route.js
 │   │   ├── assignment.route.js
 │   │   ├── attendance.route.js
 │   │   ├── auth.route.js
 │   │   ├── course.route.js
 │   │   ├── index.js
+│   │   ├── material.route.js
 │   │   ├── notification.route.js
 │   │   ├── submission.route.js
 │   │   ├── syllabus.route.js
@@ -303,59 +305,79 @@ if (process.env.__ESLINT__ === 'true') {
 
 ### src\app\controllers\announcement.controller.js
 ```js
-import { announcementService } from '../services/announcement.service.js'
-import { notifyAnnouncementNew } from '../services/notification.service'
+import announcementService from '../services/announcement.service.js'
 
-export const createAnnouncement = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const { content } = req.body
-        const createdBy = req.user.id
+class AnnouncementController {
+    async createAnnouncement(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const { content } = req.body
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-        if (!content) {
-            return res.status(400).json({ success: false, message: 'Nội dung không được để trống' })
+            const result = await announcementService.createAnnouncement({
+                courseId,
+                content,
+                userId,
+                userRole
+            })
+
+            res.status(201).json({
+                success: true,
+                message: 'Tạo thông báo thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
-
-        const newAnnouncement = await announcementService.createAnnouncement({
-            courseId,
-            content,
-            createdBy,
-        })
-
-        notifyAnnouncementNew({ courseId, content }).catch((err) =>
-            console.error('[Notification] notifyAnnouncementNew failed:', err)
-        )
-
-        res.status(201).json({ success: true, data: newAnnouncement })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
     }
-}
 
-export const getAnnouncements = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const announcements = await announcementService.getAnnouncementsByCourseId(courseId)
-        res.status(200).json({ success: true, data: announcements })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+    async getAnnouncements(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-export const deleteAnnouncement = async (req, res) => {
-    try {
-        const { annoId } = req.params
-        const deletedAnno = await announcementService.deleteAnnouncement(annoId)
+            const result = await announcementService.getAnnouncementsByCourse({
+                courseId,
+                userId,
+                userRole
+            })
 
-        if (!deletedAnno) {
-            return res.status(404).json({ success: false, message: 'Không tìm thấy thông báo' })
+            res.json({
+                success: true,
+                message: 'Lấy danh sách thông báo thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
+    }
 
-        res.status(200).json({ success: true, message: 'Đã xóa thông báo thành công' })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
+    async deleteAnnouncement(req, res, next) {
+        try {
+            const { courseId, annoId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            await announcementService.deleteAnnouncement({
+                courseId,
+                annoId,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã xóa thông báo thành công'
+            })
+        } catch (error) {
+            next(error)
+        }
     }
 }
+
+export default new AnnouncementController()
 ```
 
 ### src\app\controllers\assignment.controller.js
@@ -934,89 +956,106 @@ export const deleteCourse = async (req, res) => {
 
 ### src\app\controllers\material.controller.js
 ```js
-import { materialService } from '../services/material.service.js'
-import { notifyMaterialNew } from '../services/notification.service'
+import materialService from '../services/material.service.js'
 
-// [POST] /:courseId/materials
-export const uploadMaterials = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const { title } = req.body
-        const files = req.files
+class MaterialController {
+    async uploadMaterials(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const { title } = req.body
+            const files = req.files
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-        if (!files || files.length === 0) {
-            return res.status(400).json({ success: false, message: 'Vui lòng đính kèm ít nhất một tệp' })
-        }
-
-        const materials = []
-        const titles = []
-
-        for (const file of files) {
-            const ext = file.originalname.split('.').pop().toLowerCase()
-            const materialTitle = title || file.originalname
-
-            const materialData = {
+            const result = await materialService.uploadMaterials({
                 courseId,
-                title: materialTitle,
-                fileUrl: file.path,
-                publicId: file.filename,
-                type: ext,
-            }
+                title,
+                files,
+                userId,
+                userRole
+            })
 
-            const newMaterial = await materialService.createMaterial(materialData)
-            materials.push(newMaterial)
-            titles.push(materialTitle)
+            res.status(201).json({
+                success: true,
+                message: 'Tải tài liệu lên thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
-
-        notifyMaterialNew({ courseId, titles }).catch((err) =>
-            console.error('[Notification] notifyMaterialNew failed:', err)
-        )
-
-        res.status(201).json({ success: true, data: materials })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
     }
-}
 
-// [GET] /:courseId/materials
-export const getMaterials = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const materials = await materialService.getMaterialsByCourseId(courseId)
-        res.status(200).json({ success: true, data: materials })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+    async getMaterials(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-// [PATCH] /materials/:materialId
-export const updateMaterial = async (req, res) => {
-    try {
-        const { materialId } = req.params
-        const { title } = req.body
+            const result = await materialService.getMaterialsByCourse({
+                courseId,
+                userId,
+                userRole
+            })
 
-        const updatedMaterial = await materialService.updateMaterial(materialId, { title })
-
-        if (!updatedMaterial) {
-            return res.status(404).json({ success: false, message: 'Không tìm thấy tài liệu' })
+            res.json({
+                success: true,
+                message: 'Lấy danh sách tài liệu thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
+    }
 
-        res.status(200).json({ success: true, data: updatedMaterial })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
+    async updateMaterial(req, res, next) {
+        try {
+            const { courseId, materialId } = req.params
+            const { title } = req.body
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            const result = await materialService.updateMaterial({
+                courseId,
+                materialId,
+                title,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Cập nhật tiêu đề thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async deleteMaterial(req, res, next) {
+        try {
+            const { courseId, materialId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            await materialService.deleteMaterial({
+                courseId,
+                materialId,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã xóa tài liệu thành công'
+            })
+        } catch (error) {
+            next(error)
+        }
     }
 }
 
-// [DELETE] /materials/:materialId
-export const deleteMaterial = async (req, res) => {
-    try {
-        const { materialId } = req.params
-        await materialService.deleteMaterial(materialId)
-        res.status(200).json({ success: true, message: 'Đã xóa tài liệu thành công' })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+export default new MaterialController()
 ```
 
 ### src\app\controllers\notification.controller.js
@@ -1635,28 +1674,94 @@ export default upload
 
 ### src\app\services\announcement.service.js
 ```js
+import mongoose from 'mongoose'
+import Course from '../../models/course.js' // Chỉnh lại đường dẫn model cho khớp
+import CourseStudent from '../../models/course-student.js'
 import Announcement from '../../models/announcement.js'
+import { notifyAnnouncementNew } from './notification.service.js'
 
-const createAnnouncement = async (data) => {
-    return await Announcement.create(data)
+const sanitizeText = (text) => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const createError = (status, message) => {
+    const err = new Error(message)
+    err.status = status
+    return err
 }
 
-const getAnnouncementsByCourseId = async (courseId) => {
-    return await Announcement.find({ courseId })
-        .sort({ createdAt: -1 })
-        .populate('createdBy', 'name avatar')
+class AnnouncementService {
+    async createAnnouncement({ courseId, content, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+        if (!content || content.trim().length === 0) throw createError(400, 'Nội dung không được để trống')
+        
+        content = content.trim()
+        if (content.length > 2000) throw createError(400, 'Nội dung không được vượt quá 2000 ký tự')
+        content = sanitizeText(content)
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
+
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới có quyền đăng thông báo')
+        }
+
+        const newAnnouncement = await Announcement.create({
+            courseId,
+            content,
+            createdBy: userId,
+        })
+
+        // Gửi thông báo (nếu bạn có tính năng này)
+        // await notifyAnnouncementNew(newAnnouncement)
+
+        return newAnnouncement
+    }
+
+    async getAnnouncementsByCourse({ courseId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
+
+        if (userRole === 'LECTURER') {
+            if (course.lecturerId.toString() !== userId.toString()) {
+                throw createError(403, 'Bạn không phụ trách lớp học này')
+            }
+        } else if (userRole === 'STUDENT') {
+            const isEnrolled = await CourseStudent.findOne({ course: courseId, student: userId })
+            if (!isEnrolled) throw createError(403, 'Bạn chưa tham gia lớp học này')
+        } else {
+            throw createError(403, 'Quyền truy cập không hợp lệ')
+        }
+
+        return await Announcement.find({ courseId })
+            .sort({ createdAt: -1 })
+            .populate('createdBy', 'name avatar')
+    }
+
+    async deleteAnnouncement({ courseId, annoId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId) || !mongoose.isValidObjectId(annoId)) {
+            throw createError(400, 'ID sai định dạng')
+        }
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Khóa học không tồn tại')
+        
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới được xóa')
+        }
+
+        const announcement = await Announcement.findById(annoId)
+        if (!announcement) throw createError(404, 'Không tìm thấy thông báo')
+        if (announcement.courseId.toString() !== courseId.toString()) {
+            throw createError(400, 'Thông báo này không thuộc về khóa học đã chỉ định')
+        }
+
+        await Announcement.findByIdAndDelete(annoId)
+        return true
+    }
 }
 
-
-const deleteAnnouncement = async (annoId) => {
-    return await Announcement.findByIdAndDelete(annoId)
-}
-
-export const announcementService = {
-    createAnnouncement,
-    getAnnouncementsByCourseId,
-    deleteAnnouncement,
-}
+export default new AnnouncementService()
 ```
 
 ### src\app\services\assignment.service.js
@@ -2228,12 +2333,21 @@ export const registerService = async (data) => {
     // 5. Kiểm tra trùng lặp
     const existingEmail = await User.findOne({ email })
     if (existingEmail) {
-        abort(409, 'Email đã tồn tại')
+        if (!existingEmail.emailVerified) {
+            // Chưa xác thực → xóa luôn, cho đăng ký lại (kể cả token còn hạn)
+            await User.deleteOne({ _id: existingEmail._id })
+        } else {
+            abort(409, 'Email đã tồn tại')
+        }
     }
 
     const existingUserCode = await User.findOne({ userCode })
     if (existingUserCode) {
-        abort(409, 'Mã sinh viên đã tồn tại')
+        if (!existingUserCode.emailVerified) {
+            await User.deleteOne({ _id: existingUserCode._id })
+        } else {
+            abort(409, 'Mã sinh viên đã tồn tại')
+        }
     }
 
     // 6. Tạo tài khoản
@@ -3167,10 +3281,9 @@ export const getStudentsByCourseService = async (courseId, userId, userRole, opt
 
 ### src\app\services\course.service.js
 ```js
-
 import mongoose from 'mongoose'
 import Course from '@/models/course'
-import CourseStudent from '@/models/course-student' // 🎯 Bổ sung import
+import CourseStudent from '@/models/course-student' 
 import { abort } from '@/utils/helpers'
 
 const validateObjectId = (id) => {
@@ -3395,48 +3508,130 @@ export const sendEmail = async ({ to, subject, html }) => {
 
 ### src\app\services\material.service.js
 ```js
+import mongoose from 'mongoose'
+import Course from '../../models/course.js'
+import CourseStudent from '../../models/course-student.js'
 import Material from '../../models/material.js'
 import cloudinary from '../../configs/cloudinary.js'
 
-// Lưu thông tin tài liệu mới vào DB (sau khi đã upload lên Cloudinary ở middleware)
-const createMaterial = async (data) => {
-    return await Material.create(data)
+const sanitizeText = (text) => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const createError = (status, message) => {
+    const err = new Error(message)
+    err.status = status
+    return err
 }
 
-// Lấy danh sách tài liệu của 1 lớp học (mới nhất lên đầu)
-const getMaterialsByCourseId = async (courseId) => {
-    return await Material.find({ courseId }).sort({ createdAt: -1 })
-}
+class MaterialService {
+    async uploadMaterials({ courseId, title, files, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+        if (!files || files.length === 0) throw createError(400, 'Không tìm thấy file đính kèm. Vui lòng kiểm tra lại')
 
-// Cập nhật tài liệu (Thường thì chỉ update Tiêu đề - title)
-const updateMaterial = async (materialId, updateData) => {
-    return await Material.findByIdAndUpdate(materialId, updateData, { new: true })
-}
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
 
-// Xóa tài liệu (Xóa trên Cloudinary trước, xóa DB sau)
-const deleteMaterial = async (materialId) => {
-    // 1. Tìm tài liệu để lấy publicId
-    const material = await Material.findById(materialId)
-    if (!material) {
-        throw new Error('Không tìm thấy tài liệu này')
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới có quyền tải tài liệu')
+        }
+
+        const safeTitle = title ? sanitizeText(title.trim()) : null
+        const materials = []
+        
+        for (const file of files) {
+            const hasExtension = file.originalname.includes('.')
+            const ext = hasExtension ? file.originalname.split('.').pop().toLowerCase() : 'unknown'
+            
+            const materialData = {
+                courseId,
+                title: safeTitle || file.originalname,
+                fileUrl: file.path,                
+                publicId: file.filename,           
+                type: ext,                         
+            }
+            
+            const newMaterial = await Material.create(materialData)
+            materials.push(newMaterial)
+        }
+
+        return materials
     }
 
-    // 2. Xóa file vật lý trên Cloudinary
-    // Nhớ phải có resource_type: 'raw' để xóa đúng loại file document/code
-    if (material.publicId) {
-        await cloudinary.uploader.destroy(material.publicId, { resource_type: 'raw' })
+    async getMaterialsByCourse({ courseId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
+
+        if (userRole === 'LECTURER') {
+            if (course.lecturerId.toString() !== userId.toString()) {
+                throw createError(403, 'Bạn không phụ trách lớp học này')
+            }
+        } else if (userRole === 'STUDENT') {
+            const isEnrolled = await CourseStudent.findOne({ course: courseId, student: userId })
+            if (!isEnrolled) throw createError(403, 'Bạn chưa tham gia lớp học này')
+        } else {
+            throw createError(403, 'Quyền truy cập không hợp lệ')
+        }
+
+        return await Material.find({ courseId }).sort({ createdAt: -1 })
     }
 
-    // 3. Xóa bản ghi trong Database
-    return await Material.findByIdAndDelete(materialId)
+    async updateMaterial({ courseId, materialId, title, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId) || !mongoose.isValidObjectId(materialId)) {
+            throw createError(400, 'ID sai định dạng')
+        }
+        if (!title || title.trim().length === 0) throw createError(400, 'Tiêu đề không được để trống')
+        
+        title = sanitizeText(title.trim())
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Khóa học không tồn tại')
+
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới được cập nhật')
+        }
+
+        const material = await Material.findById(materialId)
+        if (!material) throw createError(404, 'Không tìm thấy tài liệu')
+        if (material.courseId.toString() !== courseId.toString()) {
+            throw createError(400, 'Tài liệu không thuộc khóa học này')
+        }
+
+        return await Material.findByIdAndUpdate(materialId, { title }, { new: true })
+    }
+
+    async deleteMaterial({ courseId, materialId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId) || !mongoose.isValidObjectId(materialId)) {
+            throw createError(400, 'ID sai định dạng')
+        }
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Khóa học không tồn tại')
+        
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới được xóa')
+        }
+
+        const material = await Material.findById(materialId) 
+        if (!material) throw createError(404, 'Tài liệu không tồn tại hoặc đã bị xóa')
+        if (material.courseId.toString() !== courseId.toString()) {
+            throw createError(400, 'Tài liệu này không thuộc về khóa học đã chỉ định')
+        }
+
+        if (material.publicId) {
+            try {
+                await cloudinary.uploader.destroy(material.publicId, { resource_type: 'raw' })
+            } catch (err) {
+                console.error('Lỗi khi xóa file trên Cloudinary:', err)
+            }
+        }
+
+        await Material.findByIdAndDelete(materialId)
+        return true
+    }
 }
 
-export const materialService = {
-    createMaterial,
-    getMaterialsByCourseId,
-    updateMaterial,
-    deleteMaterial,
-}
+export default new MaterialService()
 ```
 
 ### src\app\services\notification.service.js
@@ -3447,6 +3642,7 @@ import Assignment from '../../models/assignment'
 import Course from '../../models/course'
 import Submission from '../../models/submission'
 import { abort } from '@/utils/helpers'
+import mongoose from 'mongoose'
 
 // ─────────────────────────────────────────────
 // Helper nội bộ
@@ -3695,8 +3891,13 @@ export async function getNotificationsService(userId, query = {}) {
 }
 
 export async function markAsReadService(notificationId, userId) {
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
+    }
+
     const notification = await Notification.findOne({ _id: notificationId, user: userId })
     if (!notification) abort(404, 'Không tìm thấy thông báo')
+
     notification.isRead = true
     await notification.save()
     return notification
@@ -3711,7 +3912,12 @@ export async function markAllAsReadService(userId) {
 }
 
 export async function deleteNotificationService(notificationId, userId) {
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
+    }
+
     const notification = await Notification.findOneAndDelete({ _id: notificationId, user: userId })
+
     if (!notification) abort(404, 'Không tìm thấy thông báo hoặc bạn không có quyền xóa')
     return { deleted: true }
 }
@@ -6958,8 +7164,6 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                     
                     - Trả về \`modifiedCount\` — số lượng thông báo được cập nhật.
                     - Nếu không có thông báo chưa đọc, \`modifiedCount = 0\`.
-                    
-                    > ⚠️ Route này phải được khai báo **trước** \`PATCH /api/notifications/:id/read\` để tránh bị Express nhận nhầm \`read-all\` là \`id\`.
                             `,
                 security: [{ BearerAuth: [] }],
                 responses: {
@@ -7782,6 +7986,41 @@ export const sendWithSendGrid = async ({ to, subject, html }) => {
 }
 ```
 
+### src\routes\announcement.route.js
+```js
+import { Router } from 'express'
+import announcementController from '@/app/controllers/announcement.controller'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { authorize } from '@/app/middleware/role.middleware'
+import { asyncHandler } from '@/utils/helpers'
+
+// BẮT BUỘC: mergeParams: true để nhận được params :courseId từ course.route truyền sang
+const announcementRouter = Router({ mergeParams: true })
+
+// GET: Ai cũng xem được (chỉ cần đăng nhập)
+// Route thực tế sẽ là: GET /api/courses/:courseId/announcements/
+announcementRouter.get('/', authMiddleware, asyncHandler(announcementController.getAnnouncements))
+
+// POST: Chỉ LECTURER hoặc ADMIN mới được thao tác
+announcementRouter.post(
+    '/', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(announcementController.createAnnouncement)
+)
+
+// DELETE: Xóa thông báo
+// Route thực tế sẽ là: DELETE /api/courses/:courseId/announcements/:annoId
+announcementRouter.delete(
+    '/:annoId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(announcementController.deleteAnnouncement)
+)
+
+export default announcementRouter
+```
+
 ### src\routes\assignment.route.js
 ```js
 import { Router } from 'express'
@@ -7939,17 +8178,16 @@ import {
     exportStudents
 } from '@/app/controllers/course-student.controller'
 
-import * as announcementController from '@/app/controllers/announcement.controller'
-import * as materialController from '@/app/controllers/material.controller'
-
 import { authMiddleware } from '@/app/middleware/auth.middleware'
-
 import { authorize } from '@/app/middleware/role.middleware'
-import cloudUpload from '@/app/middleware/upload.middleware'
 import { asyncHandler } from '@/utils/helpers'
 
+// 1. Import các Sub-Routers
 import assignmentRouter from './assignment.route'
+import announcementRouter from './announcement.route' // File mới tạo
+import materialRouter from './material.route'         // File mới tạo
 
+// Multer configuration for Excel upload
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
@@ -7968,11 +8206,16 @@ const upload = multer({
 
 const courseRouter = Router()
 
+// ==========================================
+// ĐIỀU HƯỚNG TỚI CÁC SUB-ROUTES
+// ==========================================
 courseRouter.use('/:courseId/assignments', assignmentRouter)
+courseRouter.use('/:courseId/announcements', announcementRouter) // Gắn sub-route thông báo
+courseRouter.use('/:courseId/materials', materialRouter)         // Gắn sub-route tài liệu
 
-
-
-
+// ==========================================
+// COURSE MANAGEMENT ROUTES
+// ==========================================
 courseRouter.get('/', authMiddleware, asyncHandler(getAllCourses))
 courseRouter.get('/:id', authMiddleware, asyncHandler(getCourseById))
 
@@ -7980,62 +8223,15 @@ courseRouter.post('/', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHand
 courseRouter.put('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(updateCourse))
 courseRouter.delete('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(deleteCourse))
 
-
-
-
+// ==========================================
+// STUDENT MANAGEMENT ROUTES
+// ==========================================
 courseRouter.get('/:courseId/students', authMiddleware, asyncHandler(getCourseStudents))
 courseRouter.get('/:courseId/export-students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(exportStudents))
 courseRouter.post('/:courseId/students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(addStudentToCourse))
 courseRouter.post('/:courseId/import-students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(importStudents))
 courseRouter.post('/:courseId/import-students-excel', authMiddleware, authorize('LECTURER', 'ADMIN'), upload.single('file'), asyncHandler(importStudentsFromExcel))
 courseRouter.delete('/:courseId/students/:studentId', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(removeStudentFromCourse))
-
-
-
-courseRouter.get('/:courseId/announcements', authMiddleware, asyncHandler(announcementController.getAnnouncements))
-
-
-courseRouter.post(
-    '/:courseId/announcements', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(announcementController.createAnnouncement)
-)
-
-courseRouter.delete(
-    '/:courseId/announcements/:annoId', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(announcementController.deleteAnnouncement)
-)
-
-
-
-
-
-courseRouter.get('/:courseId/materials', authMiddleware, asyncHandler(materialController.getMaterials))
-
-courseRouter.post(
-    '/:courseId/materials', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    cloudUpload.array('attachments', 10), 
-    asyncHandler(materialController.uploadMaterials)
-)
-
-courseRouter.patch(
-    '/:courseId/materials/:materialId', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(materialController.updateMaterial)
-)
-
-courseRouter.delete(
-    '/:courseId/materials/:materialId', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(materialController.deleteMaterial)
-)
 
 export default courseRouter
 ```
@@ -8073,6 +8269,49 @@ export default function routes(app) {
 }
 
 
+```
+
+### src\routes\material.route.js
+```js
+import { Router } from 'express'
+import materialController from '@/app/controllers/material.controller'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { authorize } from '@/app/middleware/role.middleware'
+import cloudUpload from '@/app/middleware/upload.middleware'
+import { asyncHandler } from '@/utils/helpers'
+
+// BẮT BUỘC: mergeParams: true
+const materialRouter = Router({ mergeParams: true })
+
+// GET: Ai cũng xem được
+materialRouter.get('/', authMiddleware, asyncHandler(materialController.getMaterials))
+
+// POST: Tải tài liệu lên (Chỉ LECTURER hoặc ADMIN)
+materialRouter.post(
+    '/', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    cloudUpload.array('attachments', 10), 
+    asyncHandler(materialController.uploadMaterials)
+)
+
+// PATCH: Cập nhật tiêu đề
+materialRouter.patch(
+    '/:materialId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(materialController.updateMaterial)
+)
+
+// DELETE: Xóa tài liệu
+materialRouter.delete(
+    '/:materialId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(materialController.deleteMaterial)
+)
+
+export default materialRouter
 ```
 
 ### src\routes\notification.route.js
