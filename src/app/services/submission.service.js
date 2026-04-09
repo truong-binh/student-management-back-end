@@ -248,26 +248,42 @@ class SubmissionService {
         }
 
         const prompt =
-            'Bạn là giảng viên chấm bài lập trình.\n\n' +
-            'Thông tin bài tập:\n' +
-            `- Tiêu đề: ${assignment.title || ''}\n` +
-            `- Mô tả: ${assignment.description || ''}\n` +
+            'Bạn là giảng viên đại học chấm bài nghiêm túc, chi tiết và tận tâm.\n\n' +
+            '## THÔNG TIN BÀI TẬP\n' +
+            `- Tiêu đề: ${assignment.title || '(không có)'}\n` +
+            `- Mô tả/Yêu cầu: ${assignment.description || '(không có)'}\n` +
             `- Thang điểm tối đa: ${maxScore}\n` +
             (assignmentFileText
-                ? '\nNội dung đề bài (file đính kèm):\n' +
-                  '----------------------\n' +
-                  `${assignmentFileText.slice(0, 3000)}\n` +
-                  '----------------------\n'
+                ? '\n## NỘI DUNG ĐỀ BÀI (file đính kèm)\n' +
+                '---\n' +
+                `${assignmentFileText.slice(0, 3000)}\n` +
+                '---\n'
                 : '') +
-            '\nNội dung bài nộp của sinh viên:\n' +
-            '----------------------\n' +
+            '\n## BÀI NỘP CỦA SINH VIÊN\n' +
+            '---\n' +
             `${studentText.slice(0, 6000)}\n` +
-            '----------------------\n\n' +
-            'Yêu cầu:\n' +
-            `- Đưa ra điểm số từ 0 đến ${maxScore} dựa trên mức độ đúng yêu cầu, chất lượng code/nội dung.\n` +
-            '- Viết feedback ngắn gọn (1-3 câu) bằng tiếng Việt.\n' +
-            '- Trả về đúng định dạng JSON, không kèm giải thích thêm, dạng:\n' +
-            '  {"score": 8.5, "feedback": "Nhận xét ..."}'
+            '---\n\n' +
+            '## NHIỆM VỤ CHẤM BÀI\n' +
+            'Hãy chấm bài theo đúng tiêu chí của một giảng viên đại học:\n\n' +
+            '1. **Phân tích từng yêu cầu** trong đề bài và đối chiếu với bài nộp.\n' +
+            '2. **Chỉ ra lỗi cụ thể**: đề cập đúng tên hàm, biến, dòng code, đoạn văn, hoặc phần nào sai/thiếu.\n' +
+            '3. **Giải thích tại sao** phần đó sai (sai logic, sai cú pháp, thiếu xử lý, v.v.).\n' +
+            '4. **Gợi ý sửa** cụ thể: viết ví dụ code hoặc cách viết lại đúng.\n' +
+            '5. **Ghi nhận điểm tốt** nếu có (cấu trúc rõ ràng, logic đúng, v.v.).\n\n' +
+            'Trả về JSON **đúng định dạng sau, không thêm bất kỳ text nào bên ngoài JSON**:\n' +
+            '{\n' +
+            '  "score": <số thực từ 0 đến ' + maxScore + '>,\n' +
+            '  "summary": "<Nhận xét tổng quan 1-2 câu về bài làm>",\n' +
+            '  "strengths": ["<điểm tốt 1>", "<điểm tốt 2>"],\n' +
+            '  "errors": [\n' +
+            '    {\n' +
+            '      "location": "<tên hàm/biến/dòng/phần cụ thể>",\n' +
+            '      "issue": "<mô tả lỗi>",\n' +
+            '      "suggestion": "<cách sửa cụ thể, kèm ví dụ nếu cần>"\n' +
+            '    }\n' +
+            '  ],\n' +
+            '  "feedback": "<Phản hồi tổng hợp đầy đủ bằng tiếng Việt, bao gồm điểm mạnh, lỗi và hướng cải thiện>"\n' +
+            '}'
 
         const aiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
@@ -293,11 +309,36 @@ class SubmissionService {
 
         let score = null
         let feedback = ''
+        let aiFeedbackData = null
 
         try {
-            const parsed = JSON.parse(content)
+            // Xóa markdown code block nếu model trả về
+            const cleaned = content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()
+            const parsed = JSON.parse(cleaned)
+
             score = typeof parsed.score === 'number' ? parsed.score : null
-            feedback = typeof parsed.feedback === 'string' ? parsed.feedback : content
+
+            // Ghép feedback chi tiết để hiển thị
+            const parts = []
+            if (parsed.summary) parts.push(parsed.summary)
+
+            if (parsed.strengths?.length) {
+                parts.push('\n✅ Điểm tốt:\n' + parsed.strengths.map(s => `• ${s}`).join('\n'))
+            }
+
+            if (parsed.errors?.length) {
+                parts.push('\n❌ Lỗi cần sửa:\n' + parsed.errors.map(e =>
+                    `• [${e.location}] ${e.issue}${e.suggestion ? '\n  → Gợi ý: ' + e.suggestion : ''}`
+                ).join('\n'))
+            }
+
+            feedback = parts.length > 0 ? parts.join('\n') : (parsed.feedback || content)
+
+            delete parsed.score
+
+            // Lưu toàn bộ structured data
+            aiFeedbackData = parsed
+
         } catch (_e) {
             feedback = content
         }
@@ -311,6 +352,7 @@ class SubmissionService {
 
         submission.score = score
         submission.aiFeedback = feedback
+        submission.aiFeedbackData = aiFeedbackData 
         submission.status = 'GRADED'
         submission.gradedAt = new Date()
 

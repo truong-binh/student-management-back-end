@@ -35,6 +35,12 @@ const SubmissionSchema = new mongoose.Schema({
         type: String,
         default: null
     },   
+
+    aiFeedbackData: {
+        type: mongoose.Schema.Types.Mixed,
+        default: null,
+    },
+    
     gradedAt: Date,
 
     ///học sinh phản hồi
