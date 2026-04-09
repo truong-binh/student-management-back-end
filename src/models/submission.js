@@ -1,5 +1,13 @@
 const mongoose = require('mongoose')
 
+const FileItemSchema = new mongoose.Schema(
+    {
+        fileUrl: { type: String, required: true },
+        fileName: { type: String, default: '' },
+    },
+    { _id: false }
+)
+
 const SubmissionSchema = new mongoose.Schema({
     assignment: {
         type: mongoose.Schema.Types.ObjectId,
@@ -22,9 +30,14 @@ const SubmissionSchema = new mongoose.Schema({
         enum: ['NOT_SUBMITTED', 'SUBMITTED', 'LATE', 'GRADED'],
         default: 'NOT_SUBMITTED'
     },
+
+    files: {
+        type: [FileItemSchema],
+        default: [],
+    },
+
     fileUrl: {
         type: String,
-        required: true
     },
     score: {
         type: Number,

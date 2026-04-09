@@ -6,9 +6,9 @@ class SubmissionController {
         try {
             const assignmentId = req.params.id
             const studentId = req.user.id
-            const file = req.file
+            const files = req.files
 
-            if (!file) {
+            if (!files) {
                 return res.status(400).json({
                     success: false,
                     message: 'Vui lòng upload file',
@@ -18,7 +18,7 @@ class SubmissionController {
             const result = await submissionService.createSubmission({
                 assignmentId,
                 studentId,
-                file,
+                files,
             })
 
             res.status(201).json({

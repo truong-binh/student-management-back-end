@@ -36,6 +36,39 @@ function extractPdfText(buffer) {
     })
 }
 
+const TEXT_EXTENSIONS = ['.txt', '.js', '.ts', '.tsx', '.py', '.java', '.c', '.cpp', '.json', '.md']
+const PDF_EXTENSIONS  = ['.pdf']
+const DOCX_EXTENSIONS = ['.docx', '.doc']
+const SUPPORTED_EXTENSIONS = [...TEXT_EXTENSIONS, ...PDF_EXTENSIONS, ...DOCX_EXTENSIONS]
+
+async function extractTextFromFileItem({ fileUrl, fileName }) {
+    const lower = (fileName || fileUrl || '').toLowerCase()
+    const matchedExt = SUPPORTED_EXTENSIONS.find((ext) => lower.endsWith(ext))
+ 
+    if (!matchedExt) {
+        return { text: null, unsupported: true, ext: lower.split('.').pop() }
+    }
+ 
+    const fileRes = await fetch(fileUrl)
+    if (!fileRes.ok) {
+        return { text: null, fetchFailed: true }
+    }
+ 
+    let text = ''
+    if (PDF_EXTENSIONS.includes(matchedExt)) {
+        const buffer = Buffer.from(await fileRes.arrayBuffer())
+        text = await extractPdfText(buffer)
+    } else if (DOCX_EXTENSIONS.includes(matchedExt)) {
+        const buffer = Buffer.from(await fileRes.arrayBuffer())
+        const result = await mammoth.extractRawText({ buffer })
+        text = result.value
+    } else {
+        text = await fileRes.text()
+    }
+ 
+    return { text, unsupported: false, fetchFailed: false }
+}
+
 async function getSubmissionAndVerifyLecturer(submissionId, lecturerId) {
     const submission = await Submission.findById(submissionId)
         .populate('assignment', 'title description dueDate maxScore fileUrl courseId')
@@ -92,34 +125,39 @@ async function getSubmissionAndVerifyAccess(submissionId, user) {
 }
 
 class SubmissionService {
-    async createSubmission({assignmentId, studentId, file}) {
+    async createSubmission({ assignmentId, studentId, files }) {
         const assignment = await Assignment.findById(assignmentId)
         if (!assignment) {
             abort(404, 'Bài tập không tồn tại')
         }
-
+ 
         const isInCourse = await CourseStudent.exists({
             course: assignment.courseId,
             student: studentId,
         })
-
         if (!isInCourse) {
             abort(403, 'Bạn không thuộc lớp học của bài tập này')
         }
-
-        if (!file || !file.path) {
-            abort(400, 'File không hợp lệ')
+ 
+        // ── THAY ĐỔI: validate files array thay vì single file ──
+        if (!files || files.length === 0) {
+            abort(400, 'Vui lòng upload ít nhất 1 file')
         }
-
+ 
+        // Map multer files → schema FileItemSchema
+        const fileList = files.map((f) => ({
+            fileUrl: f.path,
+            fileName: f.originalname,
+        }))
+ 
         try {
             const submission = await Submission.create({
                 assignment: assignmentId,
                 student: studentId,
-                fileUrl: file.path,
-                fileName: file.originalname,
+                files: fileList,        // ← lưu array nhiều file
                 status: 'SUBMITTED',
             })
-
+ 
             return submission
         } catch (error) {
             if (error.code === 11000) {
@@ -173,68 +211,69 @@ class SubmissionService {
         return submissions
     }
 
-    async gradeSubmissionAI({submissionId, user}) {
+    async gradeSubmissionAI({ submissionId, user }) {
         const submission = await getSubmissionAndVerifyAccess(submissionId, user)
-
-        if (!submission) {
-            abort(404, 'Bài nộp không tồn tại')
-        }
+ 
         if (submission.status === 'GRADED') {
             abort(400, 'Bài nộp này đã được chấm điểm rồi')
         }
-
+ 
         const apiKey = OPENAI_API_KEY || process.env.OPENAI_API_KEY
         if (!apiKey) {
             abort(500, 'Thiếu cấu hình OPENAI_API_KEY')
         }
-
-        const fileUrl = submission.fileUrl
-        const lower = (submission.fileName || submission.fileUrl || '').toLowerCase()
-
-        const textExtensions = ['.txt', '.js', '.ts', '.tsx', '.py', '.java', '.c', '.cpp', '.json', '.md']
-        const pdfExtensions = ['.pdf']
-        const docxExtensions = ['.docx', '.doc']
-
-        const supportedExtensions = [...textExtensions, ...pdfExtensions, ...docxExtensions]
-        const matchedExt = supportedExtensions.find((ext) => lower.endsWith(ext))
-
-        if (!matchedExt) {
-            abort(400, 'Chỉ hỗ trợ chấm tự động cho file text/code, PDF và DOCX')
+ 
+        // ── THAY ĐỔI: hỗ trợ cả schema cũ (fileUrl) lẫn schema mới (files[]) ─
+        const fileList =
+            submission.files && submission.files.length > 0
+                ? submission.files
+                : submission.fileUrl
+                    ? [{ fileUrl: submission.fileUrl, fileName: submission.fileName || '' }]
+                    : []
+ 
+        if (fileList.length === 0) {
+            abort(400, 'Bài nộp không có file nào để chấm')
         }
-
-        const fileRes = await fetch(fileUrl)
-        if (!fileRes.ok) {
-            abort(500, 'Không tải được file bài nộp để chấm điểm')
+ 
+        // ── Extract text từ từng file, ghép lại ────────────────────────────
+        const MAX_CHARS_PER_FILE = Math.floor(6000 / fileList.length) // chia đều budget
+        const allStudentTexts = []
+ 
+        for (const [index, fileItem] of fileList.entries()) {
+            const label = `File ${index + 1}${fileItem.fileName ? ': ' + fileItem.fileName : ''}`
+            const { text, unsupported, fetchFailed, ext } = await extractTextFromFileItem(fileItem)
+ 
+            if (unsupported) {
+                allStudentTexts.push(`### ${label}\n[Định dạng .${ext} không hỗ trợ chấm tự động — bỏ qua]`)
+            } else if (fetchFailed) {
+                allStudentTexts.push(`### ${label}\n[Không tải được file — bỏ qua]`)
+            } else {
+                allStudentTexts.push(`### ${label}\n${(text || '').slice(0, MAX_CHARS_PER_FILE)}`)
+            }
         }
-
-        let studentText = ''
-
-        if (pdfExtensions.includes(matchedExt)) {
-            const arrayBuffer = await fileRes.arrayBuffer()
-            const buffer = Buffer.from(arrayBuffer)
-            studentText = await extractPdfText(buffer)
-        } else if (docxExtensions.includes(matchedExt)) {
-            const arrayBuffer = await fileRes.arrayBuffer()
-            const buffer = Buffer.from(arrayBuffer)
-            const result = await mammoth.extractRawText({buffer})
-            studentText = result.value
-        } else {
-            studentText = await fileRes.text()
+ 
+        // Kiểm tra có ít nhất 1 file đọc được không
+        const hasReadableFile = allStudentTexts.some((t) => !t.includes('[') )
+        if (!hasReadableFile) {
+            abort(400, 'Không đọc được nội dung từ bất kỳ file nào. Chỉ hỗ trợ: text/code, PDF, DOCX')
         }
-
+ 
+        const studentText = allStudentTexts.join('\n\n---\n\n')
+ 
+        // ── Đọc nội dung đề bài (file đính kèm của assignment nếu có) ───────
         const assignment = submission.assignment || {}
         const maxScore = typeof assignment.maxScore === 'number' ? assignment.maxScore : 10
-
+ 
         let assignmentFileText = ''
         if (assignment.fileUrl) {
             try {
                 const assignmentFileRes = await fetch(assignment.fileUrl)
                 if (assignmentFileRes.ok) {
-                    const lowerAssignmentUrl = assignment.fileUrl.toLowerCase()
-                    if (lowerAssignmentUrl.endsWith('.pdf')) {
+                    const lowerUrl = assignment.fileUrl.toLowerCase()
+                    if (lowerUrl.endsWith('.pdf')) {
                         const buf = Buffer.from(await assignmentFileRes.arrayBuffer())
                         assignmentFileText = await extractPdfText(buf)
-                    } else if (lowerAssignmentUrl.endsWith('.docx') || lowerAssignmentUrl.endsWith('.doc')) {
+                    } else if (lowerUrl.endsWith('.docx') || lowerUrl.endsWith('.doc')) {
                         const buf = Buffer.from(await assignmentFileRes.arrayBuffer())
                         const result = await mammoth.extractRawText({ buffer: buf })
                         assignmentFileText = result.value
@@ -243,10 +282,16 @@ class SubmissionService {
                     }
                 }
             } catch (_e) {
-                // Không fetch được file đề bài thì bỏ qua, vẫn chấm bằng title + description
+                // Không fetch được file đề bài → vẫn chấm bằng title + description
             }
         }
-
+ 
+        // ── Build prompt ────────────────────────────────────────────────────
+        const fileCountNote =
+            fileList.length > 1
+                ? `Sinh viên nộp ${fileList.length} file. Hãy đánh giá tổng thể tất cả các file.\n\n`
+                : ''
+ 
         const prompt =
             'Bạn là giảng viên đại học chấm bài nghiêm túc, chi tiết và tận tâm.\n\n' +
             '## THÔNG TIN BÀI TẬP\n' +
@@ -255,13 +300,14 @@ class SubmissionService {
             `- Thang điểm tối đa: ${maxScore}\n` +
             (assignmentFileText
                 ? '\n## NỘI DUNG ĐỀ BÀI (file đính kèm)\n' +
-                '---\n' +
-                `${assignmentFileText.slice(0, 3000)}\n` +
-                '---\n'
+                  '---\n' +
+                  `${assignmentFileText.slice(0, 3000)}\n` +
+                  '---\n'
                 : '') +
             '\n## BÀI NỘP CỦA SINH VIÊN\n' +
+            fileCountNote +
             '---\n' +
-            `${studentText.slice(0, 6000)}\n` +
+            `${studentText}\n` +
             '---\n\n' +
             '## NHIỆM VỤ CHẤM BÀI\n' +
             'Hãy chấm bài theo đúng tiêu chí của một giảng viên đại học:\n\n' +
@@ -284,7 +330,8 @@ class SubmissionService {
             '  ],\n' +
             '  "feedback": "<Phản hồi tổng hợp đầy đủ bằng tiếng Việt, bao gồm điểm mạnh, lỗi và hướng cải thiện>"\n' +
             '}'
-
+ 
+        // ── Gọi AI ──────────────────────────────────────────────────────────
         const aiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
             headers: {
@@ -297,74 +344,75 @@ class SubmissionService {
                 temperature: 0.2,
             }),
         })
-
+ 
         if (!aiRes.ok) {
             const errBody = await aiRes.json()
             console.error('Groq error:', errBody)
             abort(500, 'Không gọi được AI để chấm điểm')
         }
-
+ 
+        // ── Parse response AI ────────────────────────────────────────────────
         const aiData = await aiRes.json()
         const content = aiData?.choices?.[0]?.message?.content?.trim() || ''
-
+ 
         let score = null
         let feedback = ''
         let aiFeedbackData = null
-
+ 
         try {
-            // Xóa markdown code block nếu model trả về
             const cleaned = content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()
             const parsed = JSON.parse(cleaned)
-
+ 
             score = typeof parsed.score === 'number' ? parsed.score : null
-
-            // Ghép feedback chi tiết để hiển thị
+ 
             const parts = []
             if (parsed.summary) parts.push(parsed.summary)
-
+ 
             if (parsed.strengths?.length) {
-                parts.push('\n✅ Điểm tốt:\n' + parsed.strengths.map(s => `• ${s}`).join('\n'))
+                parts.push('\n✅ Điểm tốt:\n' + parsed.strengths.map((s) => `• ${s}`).join('\n'))
             }
-
+ 
             if (parsed.errors?.length) {
-                parts.push('\n❌ Lỗi cần sửa:\n' + parsed.errors.map(e =>
-                    `• [${e.location}] ${e.issue}${e.suggestion ? '\n  → Gợi ý: ' + e.suggestion : ''}`
-                ).join('\n'))
+                parts.push(
+                    '\n❌ Lỗi cần sửa:\n' +
+                    parsed.errors
+                        .map(
+                            (e) =>
+                                `• [${e.location}] ${e.issue}${
+                                    e.suggestion ? '\n  → Gợi ý: ' + e.suggestion : ''
+                                }`
+                        )
+                        .join('\n')
+                )
             }
-
-            feedback = parts.length > 0 ? parts.join('\n') : (parsed.feedback || content)
-
+ 
+            feedback = parts.length > 0 ? parts.join('\n') : parsed.feedback || content
+ 
             delete parsed.score
-
-            // Lưu toàn bộ structured data
             aiFeedbackData = parsed
-
         } catch (_e) {
             feedback = content
         }
-
-        if (typeof score !== 'number' || Number.isNaN(score)) {
-            score = 0
-        }
-
+ 
+        if (typeof score !== 'number' || Number.isNaN(score)) score = 0
         if (score < 0) score = 0
         if (score > maxScore) score = maxScore
-
+ 
         submission.score = score
         submission.aiFeedback = feedback
-        submission.aiFeedbackData = aiFeedbackData 
+        submission.aiFeedbackData = aiFeedbackData
         submission.status = 'GRADED'
         submission.gradedAt = new Date()
-
+ 
         await submission.save()
-
+ 
         notifySubmissionGraded({
             submissionId: submission._id,
             studentId: submission.student,
             assignmentId: submission.assignment,
             score: submission.score,
         }).catch((err) => console.error('[Notification] notifySubmissionGraded failed:', err))
-
+ 
         return submission
     }
 

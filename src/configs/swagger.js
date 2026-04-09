@@ -1045,10 +1045,12 @@ const swaggerSpec = {
                 summary: 'Nộp bài tập',
                 description: `
 Nộp bài cho một assignment cụ thể.
-
+ 
 - Yêu cầu đăng nhập (role STUDENT).
 - Sinh viên phải thuộc lớp học (course) của assignment.
 - Mỗi sinh viên chỉ được nộp **1 lần** cho mỗi assignment.
+- Hỗ trợ upload **nhiều file** cùng lúc (tối đa 10 file, mỗi file tối đa 5MB).
+- Định dạng hỗ trợ: pdf, doc, docx, zip, rar, txt, js, ts, tsx, java, c, cpp, py.
                 `,
                 security: [{ BearerAuth: [] }],
                 parameters: [
@@ -1060,20 +1062,24 @@ Nộp bài cho một assignment cụ thể.
                         description: 'ID của assignment (MongoDB ObjectId)',
                     },
                 ],
+                // ✅ FIX: Đổi từ single file sang multiple files (upload.array('files', 10))
                 requestBody: {
                     required: true,
                     content: {
                         'multipart/form-data': {
                             schema: {
                                 type: 'object',
+                                required: ['files'],
                                 properties: {
-                                    file: {
-                                        type: 'string',
-                                        format: 'binary',
-                                        description: 'File bài nộp (pdf/doc/docx/zip/rar/txt/js/ts/tsx/java/c/cpp/py, tối đa 5MB)',
+                                    files: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            format: 'binary',
+                                        },
+                                        description: 'Một hoặc nhiều file bài nộp (pdf/doc/docx/zip/rar/txt/js/ts/tsx/java/c/cpp/py, tối đa 5MB mỗi file, tối đa 10 file)',
                                     },
                                 },
-                                required: ['file'],
                             },
                         },
                     },
@@ -1090,7 +1096,13 @@ Nộp bài cho một assignment cụ thể.
                                         id: '66f1c0...',
                                         assignment: '66f1bf...',
                                         student: '65f2...',
-                                        fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                        // ✅ FIX: schema mới lưu files[] thay vì fileUrl
+                                        files: [
+                                            {
+                                                fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                                fileName: 'bai_tap.pdf',
+                                            }
+                                        ],
                                         status: 'SUBMITTED',
                                         createdAt: '2026-03-01T10:00:00.000Z',
                                         updatedAt: '2026-03-01T10:00:00.000Z',
@@ -1100,7 +1112,7 @@ Nộp bài cho một assignment cụ thể.
                         },
                     },
                     400: {
-                        description: 'Thiếu file hoặc file không hợp lệ',
+                        description: 'Thiếu file hoặc file không hợp lệ (sai định dạng / vượt quá kích thước)',
                     },
                     401: { $ref: '#/components/responses/UnauthorizedError' },
                     403: {
@@ -1146,7 +1158,12 @@ Nộp bài cho một assignment cụ thể.
                                                 email: 'b21dccn001@stu.ptit.edu.vn',
                                                 userCode: 'B21DCCN001',
                                             },
-                                            fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                            files: [
+                                                {
+                                                    fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                                    fileName: 'bai_tap.pdf',
+                                                }
+                                            ],
                                             status: 'SUBMITTED',
                                             createdAt: '2026-03-01T10:00:00.000Z',
                                         },
