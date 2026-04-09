@@ -324,6 +324,8 @@ class SubmissionService {
             '  "errors": [\n' +
             '    {\n' +
             '      "location": "<tên hàm/biến/dòng/phần cụ thể>",\n' +
+            '      "line": <số dòng (kiểu Number)>,\n' +
+            '      "snippet": "<đoạn mã cụ thể gây lỗi>",\n' +
             '      "issue": "<mô tả lỗi>",\n' +
             '      "suggestion": "<cách sửa cụ thể, kèm ví dụ nếu cần>"\n' +
             '    }\n' +
@@ -378,7 +380,8 @@ class SubmissionService {
                     parsed.errors
                         .map(
                             (e) =>
-                                `• [${e.location}] ${e.issue}${
+                                // Thêm số dòng vào bản text để sinh viên xem nhanh
+                                `• [${e.location} - Dòng ${e.line}] ${e.issue}${
                                     e.suggestion ? '\n  → Gợi ý: ' + e.suggestion : ''
                                 }`
                         )

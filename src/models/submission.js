@@ -50,8 +50,19 @@ const SubmissionSchema = new mongoose.Schema({
     },   
 
     aiFeedbackData: {
-        type: mongoose.Schema.Types.Mixed,
-        default: null,
+        summary: String,
+        strengths: [String],
+        errors: [
+            {
+                location: String,
+                line: Number,      // Thêm mới
+                snippet: String,   // Thêm mới
+                issue: String,
+                suggestion: String,
+                _id: false
+            }
+        ],
+        feedback: String
     },
     
     gradedAt: Date,
