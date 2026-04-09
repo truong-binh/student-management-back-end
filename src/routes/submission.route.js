@@ -10,7 +10,7 @@ submissionRoute.post(
     '/assignments/:id/submissions',
     authMiddleware,
     authorize('STUDENT'),
-    upload.single('file'),
+    upload.array('files', 10),
     submissionController.createSubmission
 )
 
