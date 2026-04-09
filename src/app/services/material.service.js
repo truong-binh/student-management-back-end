@@ -3,6 +3,7 @@ import Course from '../../models/course.js'
 import CourseStudent from '../../models/course-student.js'
 import Material from '../../models/material.js'
 import cloudinary from '../../configs/cloudinary.js'
+import { notifyMaterialNew } from './notification.service.js'
 
 const sanitizeText = (text) => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -26,6 +27,7 @@ class MaterialService {
 
         const safeTitle = title ? sanitizeText(title.trim()) : null
         const materials = []
+        const titles = []
         
         for (const file of files) {
             const hasExtension = file.originalname.includes('.')
@@ -41,7 +43,12 @@ class MaterialService {
             
             const newMaterial = await Material.create(materialData)
             materials.push(newMaterial)
+            titles.push(safeTitle || file.originalname) 
         }
+
+        notifyMaterialNew({ courseId, titles }).catch((err) =>
+            console.error('[Notification] notifyMaterialNew failed:', err)
+        )
 
         return materials
     }
