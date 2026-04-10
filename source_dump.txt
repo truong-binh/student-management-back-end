@@ -1873,15 +1873,26 @@ export const createAssignmentService = async (courseId, lecturerId, data) => {
 }
 
 export const getAssignmentsByCourseService = async (courseId, user) => {
+    await checkCourseAccess(courseId, user)
     validateObjectId(courseId, 'ID Khóa học không hợp lệ')
 
     await checkCourseAccess(courseId, user)
+
+    const course = await Course.findById(courseId).select('courseName').lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
 
     const assignments = await Assignment.find({ courseId })
         .sort({ createdAt: -1 })
         .lean()
 
-    return assignments.map(formatAssignmentStatus)
+    const formattedAssignments = assignments.map(assignment => formatAssignmentStatus(assignment))
+
+    return {
+        courseName: course.courseName, // Thêm trường này
+        assignments: formattedAssignments
+    }
 }
 
 export const getAssignmentByIdService = async (id, user) => {
@@ -1894,8 +1905,13 @@ export const getAssignmentByIdService = async (id, user) => {
     }
 
     await checkCourseAccess(assignment.courseId, user)
+    const course = await Course.findById(assignment.courseId).select('courseName').lean()
+    const formattedAssignment = formatAssignmentStatus(assignment)
 
-    return formatAssignmentStatus(assignment)
+    return {
+        ...formattedAssignment,
+        courseName: course ? course.courseName : null
+    }
 }
 
 export const updateAssignmentService = async (id, lecturerId, updateData) => {
@@ -3944,6 +3960,7 @@ function formatDate(date) {
 ### src\app\services\submission.service.js
 ```js
 import mammoth from 'mammoth'
+import path from 'path'
 import Submission from '../../models/submission'
 import Assignment from '../../models/assignment'
 import CourseStudent from '../../models/course-student'
@@ -3987,30 +4004,30 @@ const DOCX_EXTENSIONS = ['.docx', '.doc']
 const SUPPORTED_EXTENSIONS = [...TEXT_EXTENSIONS, ...PDF_EXTENSIONS, ...DOCX_EXTENSIONS]
 
 async function extractTextFromFileItem({ fileUrl, fileName }) {
-    const lower = (fileName || fileUrl || '').toLowerCase()
-    const matchedExt = SUPPORTED_EXTENSIONS.find((ext) => lower.endsWith(ext))
- 
+    const ext = path.extname(fileName || fileUrl || '').toLowerCase()
+    const matchedExt = SUPPORTED_EXTENSIONS.includes(ext)
+
     if (!matchedExt) {
-        return { text: null, unsupported: true, ext: lower.split('.').pop() }
+        return { text: null, unsupported: true, ext: ext.replace('.', '') }
     }
- 
+
     const fileRes = await fetch(fileUrl)
     if (!fileRes.ok) {
         return { text: null, fetchFailed: true }
     }
- 
+
     let text = ''
-    if (PDF_EXTENSIONS.includes(matchedExt)) {
+    if (PDF_EXTENSIONS.includes(ext)) {
         const buffer = Buffer.from(await fileRes.arrayBuffer())
         text = await extractPdfText(buffer)
-    } else if (DOCX_EXTENSIONS.includes(matchedExt)) {
+    } else if (DOCX_EXTENSIONS.includes(ext)) {
         const buffer = Buffer.from(await fileRes.arrayBuffer())
         const result = await mammoth.extractRawText({ buffer })
         text = result.value
     } else {
         text = await fileRes.text()
     }
- 
+
     return { text, unsupported: false, fetchFailed: false }
 }
 
@@ -4269,6 +4286,8 @@ class SubmissionService {
             '  "errors": [\n' +
             '    {\n' +
             '      "location": "<tên hàm/biến/dòng/phần cụ thể>",\n' +
+            '      "line": <số dòng (kiểu Number)>,\n' +
+            '      "snippet": "<đoạn mã cụ thể gây lỗi>",\n' +
             '      "issue": "<mô tả lỗi>",\n' +
             '      "suggestion": "<cách sửa cụ thể, kèm ví dụ nếu cần>"\n' +
             '    }\n' +
@@ -4323,7 +4342,8 @@ class SubmissionService {
                     parsed.errors
                         .map(
                             (e) =>
-                                `• [${e.location}] ${e.issue}${
+                                // Thêm số dòng vào bản text để sinh viên xem nhanh
+                                `• [${e.location} - Dòng ${e.line}] ${e.issue}${
                                     e.suggestion ? '\n  → Gợi ý: ' + e.suggestion : ''
                                 }`
                         )
@@ -7982,7 +8002,6 @@ const SubmissionSchema = new mongoose.Schema({
 
     fileUrl: {
         type: String,
-        required: true
     },
     score: {
         type: Number,
@@ -7995,8 +8014,19 @@ const SubmissionSchema = new mongoose.Schema({
     },   
 
     aiFeedbackData: {
-        type: mongoose.Schema.Types.Mixed,
-        default: null,
+        summary: String,
+        strengths: [String],
+        errors: [
+            {
+                location: String,
+                line: Number,      // Thêm mới
+                snippet: String,   // Thêm mới
+                issue: String,
+                suggestion: String,
+                _id: false
+            }
+        ],
+        feedback: String
     },
     
     gradedAt: Date,

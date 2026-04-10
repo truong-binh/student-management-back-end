@@ -239,6 +239,7 @@ class SubmissionService {
         // ── Extract text từ từng file, ghép lại ────────────────────────────
         const MAX_CHARS_PER_FILE = Math.floor(6000 / fileList.length) // chia đều budget
         const allStudentTexts = []
+        let hasReadableFile = false
  
         for (const [index, fileItem] of fileList.entries()) {
             const label = `File ${index + 1}${fileItem.fileName ? ': ' + fileItem.fileName : ''}`
@@ -250,11 +251,10 @@ class SubmissionService {
                 allStudentTexts.push(`### ${label}\n[Không tải được file — bỏ qua]`)
             } else {
                 allStudentTexts.push(`### ${label}\n${(text || '').slice(0, MAX_CHARS_PER_FILE)}`)
+                hasReadableFile = true
             }
         }
  
-        // Kiểm tra có ít nhất 1 file đọc được không
-        const hasReadableFile = allStudentTexts.some((t) => !t.includes('[') )
         if (!hasReadableFile) {
             abort(400, 'Không đọc được nội dung từ bất kỳ file nào. Chỉ hỗ trợ: text/code, PDF, DOCX')
         }
