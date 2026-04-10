@@ -1,4 +1,5 @@
 import mammoth from 'mammoth'
+import path from 'path'
 import Submission from '../../models/submission'
 import Assignment from '../../models/assignment'
 import CourseStudent from '../../models/course-student'
@@ -42,30 +43,30 @@ const DOCX_EXTENSIONS = ['.docx', '.doc']
 const SUPPORTED_EXTENSIONS = [...TEXT_EXTENSIONS, ...PDF_EXTENSIONS, ...DOCX_EXTENSIONS]
 
 async function extractTextFromFileItem({ fileUrl, fileName }) {
-    const lower = (fileName || fileUrl || '').toLowerCase()
-    const matchedExt = SUPPORTED_EXTENSIONS.find((ext) => lower.endsWith(ext))
- 
+    const ext = path.extname(fileName || fileUrl || '').toLowerCase()
+    const matchedExt = SUPPORTED_EXTENSIONS.includes(ext)
+
     if (!matchedExt) {
-        return { text: null, unsupported: true, ext: lower.split('.').pop() }
+        return { text: null, unsupported: true, ext: ext.replace('.', '') }
     }
- 
+
     const fileRes = await fetch(fileUrl)
     if (!fileRes.ok) {
         return { text: null, fetchFailed: true }
     }
- 
+
     let text = ''
-    if (PDF_EXTENSIONS.includes(matchedExt)) {
+    if (PDF_EXTENSIONS.includes(ext)) {
         const buffer = Buffer.from(await fileRes.arrayBuffer())
         text = await extractPdfText(buffer)
-    } else if (DOCX_EXTENSIONS.includes(matchedExt)) {
+    } else if (DOCX_EXTENSIONS.includes(ext)) {
         const buffer = Buffer.from(await fileRes.arrayBuffer())
         const result = await mammoth.extractRawText({ buffer })
         text = result.value
     } else {
         text = await fileRes.text()
     }
- 
+
     return { text, unsupported: false, fetchFailed: false }
 }
 
