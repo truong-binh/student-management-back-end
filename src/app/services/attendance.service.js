@@ -33,6 +33,7 @@ const SESSION_START_COL = 10
 const STATUS_MAP = {
     'CM':  'PRESENT',
     'P':   'EXCUSED',
+    'CP':   'EXCUSED',
     'KP':  'ABSENT',
     'MS':  'LATE',
 }
