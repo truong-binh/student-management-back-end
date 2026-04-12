@@ -1,82 +1,100 @@
-import { materialService } from '../services/material.service.js'
+import materialService from '../services/material.service.js'
 
-// [POST] /:courseId/materials
-export const uploadMaterials = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const { title } = req.body // Tiêu đề tài liệu
-        
-        // Nhận mảng files từ upload.array('attachments') middleware
-        const files = req.files
+class MaterialController {
+    async uploadMaterials(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const { title } = req.body
+            const files = req.files
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-        if (!files || files.length === 0) {
-            return res.status(400).json({ success: false, message: 'Vui lòng đính kèm ít nhất một tệp' })
-        }
-
-        const materials = []
-        
-        // Lặp qua từng file để lưu vào database
-        for (const file of files) {
-            const ext = file.originalname.split('.').pop().toLowerCase()
-            
-            const materialData = {
+            const result = await materialService.uploadMaterials({
                 courseId,
-                title: title || file.originalname, // Nếu không truyền title, lấy tên gốc làm title
-                fileUrl: file.path,                // URL do Cloudinary trả về
-                publicId: file.filename,           // public_id của Cloudinary (để xóa sau này)
-                type: ext,                         // Định dạng: pdf, docx...
-            }
-            
-            const newMaterial = await materialService.createMaterial(materialData)
-            materials.push(newMaterial)
+                title,
+                files,
+                userId,
+                userRole
+            })
+
+            res.status(201).json({
+                success: true,
+                message: 'Tải tài liệu lên thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
-
-        res.status(201).json({ success: true, data: materials })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
     }
-}
 
-// [GET] /:courseId/materials
-export const getMaterials = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const materials = await materialService.getMaterialsByCourseId(courseId)
-        
-        res.status(200).json({ success: true, data: materials })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+    async getMaterials(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-// [PATCH] /materials/:materialId
-export const updateMaterial = async (req, res) => {
-    try {
-        const { materialId } = req.params
-        const { title } = req.body // Chỉ cho phép sửa tiêu đề
+            const result = await materialService.getMaterialsByCourse({
+                courseId,
+                userId,
+                userRole
+            })
 
-        const updatedMaterial = await materialService.updateMaterial(materialId, { title })
-        
-        if (!updatedMaterial) {
-            return res.status(404).json({ success: false, message: 'Không tìm thấy tài liệu' })
+            res.json({
+                success: true,
+                message: 'Lấy danh sách tài liệu thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
+    }
 
-        res.status(200).json({ success: true, data: updatedMaterial })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
+    async updateMaterial(req, res, next) {
+        try {
+            const { courseId, materialId } = req.params
+            const { title } = req.body
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            const result = await materialService.updateMaterial({
+                courseId,
+                materialId,
+                title,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Cập nhật tiêu đề thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async deleteMaterial(req, res, next) {
+        try {
+            const { courseId, materialId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            await materialService.deleteMaterial({
+                courseId,
+                materialId,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã xóa tài liệu thành công'
+            })
+        } catch (error) {
+            next(error)
+        }
     }
 }
 
-// [DELETE] /materials/:materialId
-export const deleteMaterial = async (req, res) => {
-    try {
-        const { materialId } = req.params
-        
-        // Gọi service xóa (đã bao gồm bước xóa trên Cloudinary)
-        await materialService.deleteMaterial(materialId)
-
-        res.status(200).json({ success: true, message: 'Đã xóa tài liệu thành công' })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+export default new MaterialController()

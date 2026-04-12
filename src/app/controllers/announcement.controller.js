@@ -1,52 +1,73 @@
-import { announcementService } from '../services/announcement.service.js'
+import announcementService from '../services/announcement.service.js'
 
+class AnnouncementController {
+    async createAnnouncement(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const { content } = req.body
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-export const createAnnouncement = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const { content } = req.body
-        const createdBy = req.user.id
+            const result = await announcementService.createAnnouncement({
+                courseId,
+                content,
+                userId,
+                userRole
+            })
 
-        if (!content) {
-            return res.status(400).json({ success: false, message: 'Nội dung không được để trống' })
+            res.status(201).json({
+                success: true,
+                message: 'Tạo thông báo thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
-
-        const newAnnouncement = await announcementService.createAnnouncement({
-            courseId,
-            content,
-            createdBy,
-        })
-
-        res.status(201).json({ success: true, data: newAnnouncement })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
     }
-}
 
+    async getAnnouncements(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-export const getAnnouncements = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const announcements = await announcementService.getAnnouncementsByCourseId(courseId)
-        
-        res.status(200).json({ success: true, data: announcements })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+            const result = await announcementService.getAnnouncementsByCourse({
+                courseId,
+                userId,
+                userRole
+            })
 
-
-export const deleteAnnouncement = async (req, res) => {
-    try {
-        const { annoId } = req.params
-        const deletedAnno = await announcementService.deleteAnnouncement(annoId)
-
-        if (!deletedAnno) {
-            return res.status(404).json({ success: false, message: 'Không tìm thấy thông báo' })
+            res.json({
+                success: true,
+                message: 'Lấy danh sách thông báo thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
+    }
 
-        res.status(200).json({ success: true, message: 'Đã xóa thông báo thành công' })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
+    async deleteAnnouncement(req, res, next) {
+        try {
+            const { courseId, annoId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            await announcementService.deleteAnnouncement({
+                courseId,
+                annoId,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã xóa thông báo thành công'
+            })
+        } catch (error) {
+            next(error)
+        }
     }
 }
+
+export default new AnnouncementController()

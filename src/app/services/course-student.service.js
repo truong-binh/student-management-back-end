@@ -3,7 +3,7 @@ import CourseStudent from '@/models/course-student'
 import Course from '@/models/course'
 import User from '@/models/user'
 import { abort, splitFullName } from '@/utils/helpers'
-import { readExcelFile, validateExcelData, parseExcelData, createExcelFile } from '@/utils/helpers/excel.helper'
+import { readExcelFile, validateExcelData, createExcelFile } from '@/utils/helpers/excel.helper'
 
 // ==========================================
 // VALIDATION UTILITIES

@@ -10,7 +10,7 @@ submissionRoute.post(
     '/assignments/:id/submissions',
     authMiddleware,
     authorize('STUDENT'),
-    upload.single('file'),
+    upload.array('files', 10),
     submissionController.createSubmission
 )
 
@@ -66,6 +66,13 @@ submissionRoute.post(
     authMiddleware,
     authorize('LECTURER'),
     submissionController.replyFeedback
+)
+
+submissionRoute.patch(
+    '/submissions/:id/score',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.adjustScore
 )
 
 submissionRoute.get(

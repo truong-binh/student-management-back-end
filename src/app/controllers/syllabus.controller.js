@@ -1,6 +1,6 @@
 import { syllabusService } from '../services/syllabus.service.js'
 import Course from '@/models/course'
-import User from '@/models/user'
+import { notifySyllabusNew } from '../services/notification.service'
 
 // [GET] /:courseId/syllabus - Xem đề cương
 export const getSyllabus = async (req, res, next) => {

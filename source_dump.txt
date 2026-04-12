@@ -31,6 +31,7 @@ student-management-back-end/
 │   │   │   ├── material.controller.js
 │   │   │   ├── notification.controller.js
 │   │   │   ├── submission.controller.js
+│   │   │   ├── syllabus.controller.js
 │   │   │   └── user.controller.js
 │   │   ├── middleware/
 │   │   │   ├── auth.middleware.js
@@ -48,6 +49,7 @@ student-management-back-end/
 │   │       ├── material.service.js
 │   │       ├── notification.service.js
 │   │       ├── submission.service.js
+│   │       ├── syllabus.service.js
 │   │       └── user.service.js
 │   ├── configs/
 │   │   ├── cloudinary.js
@@ -75,17 +77,21 @@ student-management-back-end/
 │   │   ├── material.js
 │   │   ├── notification.js
 │   │   ├── submission.js
+│   │   ├── syllabus.js
 │   │   └── user.js
 │   ├── providers/
 │   │   └── sendgrid.provider.js
 │   ├── routes/
+│   │   ├── announcement.route.js
 │   │   ├── assignment.route.js
 │   │   ├── attendance.route.js
 │   │   ├── auth.route.js
 │   │   ├── course.route.js
 │   │   ├── index.js
+│   │   ├── material.route.js
 │   │   ├── notification.route.js
 │   │   ├── submission.route.js
+│   │   ├── syllabus.route.js
 │   │   ├── test.route.js
 │   │   └── user.route.js
 │   ├── tasks/
@@ -206,8 +212,8 @@ function createApp() {
     app.use(limiter)
     app.use(helmet())
 
-    app.use(express.json())
-    app.use(express.urlencoded({extended: true}))
+    app.use(express.json({ limit: '50mb' }))
+    app.use(express.urlencoded({ limit: '50mb', extended: true }))
 
     // Swagger
 
@@ -235,7 +241,6 @@ import sourceMapSupport from 'source-map-support'
 import { spawn } from 'child_process'
 import createApp from '.'
 import { mongodb } from './configs'
-import executeScheduledTasks from './tasks'
 import { getInterfaceIp } from './utils/helpers'
 import startAllJobs from './tasks'
 
@@ -274,8 +279,6 @@ async function bootstrap() {
             )
         })
 
-        // Scheduled tasks
-        executeScheduledTasks()
     } catch (error) {
         console.error('❌ Failed to start server:', error)
         process.exit(1)
@@ -302,58 +305,79 @@ if (process.env.__ESLINT__ === 'true') {
 
 ### src\app\controllers\announcement.controller.js
 ```js
-import { announcementService } from '../services/announcement.service.js'
+import announcementService from '../services/announcement.service.js'
 
+class AnnouncementController {
+    async createAnnouncement(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const { content } = req.body
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-export const createAnnouncement = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const { content } = req.body
-        const createdBy = req.user.id
+            const result = await announcementService.createAnnouncement({
+                courseId,
+                content,
+                userId,
+                userRole
+            })
 
-        if (!content) {
-            return res.status(400).json({ success: false, message: 'Nội dung không được để trống' })
+            res.status(201).json({
+                success: true,
+                message: 'Tạo thông báo thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
-
-        const newAnnouncement = await announcementService.createAnnouncement({
-            courseId,
-            content,
-            createdBy,
-        })
-
-        res.status(201).json({ success: true, data: newAnnouncement })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
     }
-}
 
+    async getAnnouncements(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-export const getAnnouncements = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const announcements = await announcementService.getAnnouncementsByCourseId(courseId)
-        
-        res.status(200).json({ success: true, data: announcements })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+            const result = await announcementService.getAnnouncementsByCourse({
+                courseId,
+                userId,
+                userRole
+            })
 
-
-export const deleteAnnouncement = async (req, res) => {
-    try {
-        const { annoId } = req.params
-        const deletedAnno = await announcementService.deleteAnnouncement(annoId)
-
-        if (!deletedAnno) {
-            return res.status(404).json({ success: false, message: 'Không tìm thấy thông báo' })
+            res.json({
+                success: true,
+                message: 'Lấy danh sách thông báo thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
+    }
 
-        res.status(200).json({ success: true, message: 'Đã xóa thông báo thành công' })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
+    async deleteAnnouncement(req, res, next) {
+        try {
+            const { courseId, annoId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            await announcementService.deleteAnnouncement({
+                courseId,
+                annoId,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã xóa thông báo thành công'
+            })
+        } catch (error) {
+            next(error)
+        }
     }
 }
+
+export default new AnnouncementController()
 ```
 
 ### src\app\controllers\assignment.controller.js
@@ -932,88 +956,106 @@ export const deleteCourse = async (req, res) => {
 
 ### src\app\controllers\material.controller.js
 ```js
-import { materialService } from '../services/material.service.js'
+import materialService from '../services/material.service.js'
 
-// [POST] /:courseId/materials
-export const uploadMaterials = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const { title } = req.body // Tiêu đề tài liệu
-        
-        // Nhận mảng files từ upload.array('attachments') middleware
-        const files = req.files
+class MaterialController {
+    async uploadMaterials(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const { title } = req.body
+            const files = req.files
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-        if (!files || files.length === 0) {
-            return res.status(400).json({ success: false, message: 'Vui lòng đính kèm ít nhất một tệp' })
-        }
-
-        const materials = []
-        
-        // Lặp qua từng file để lưu vào database
-        for (const file of files) {
-            const ext = file.originalname.split('.').pop().toLowerCase()
-            
-            const materialData = {
+            const result = await materialService.uploadMaterials({
                 courseId,
-                title: title || file.originalname, // Nếu không truyền title, lấy tên gốc làm title
-                fileUrl: file.path,                // URL do Cloudinary trả về
-                publicId: file.filename,           // public_id của Cloudinary (để xóa sau này)
-                type: ext,                         // Định dạng: pdf, docx...
-            }
-            
-            const newMaterial = await materialService.createMaterial(materialData)
-            materials.push(newMaterial)
+                title,
+                files,
+                userId,
+                userRole
+            })
+
+            res.status(201).json({
+                success: true,
+                message: 'Tải tài liệu lên thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
-
-        res.status(201).json({ success: true, data: materials })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
     }
-}
 
-// [GET] /:courseId/materials
-export const getMaterials = async (req, res) => {
-    try {
-        const { courseId } = req.params
-        const materials = await materialService.getMaterialsByCourseId(courseId)
-        
-        res.status(200).json({ success: true, data: materials })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+    async getMaterials(req, res, next) {
+        try {
+            const { courseId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
 
-// [PATCH] /materials/:materialId
-export const updateMaterial = async (req, res) => {
-    try {
-        const { materialId } = req.params
-        const { title } = req.body // Chỉ cho phép sửa tiêu đề
+            const result = await materialService.getMaterialsByCourse({
+                courseId,
+                userId,
+                userRole
+            })
 
-        const updatedMaterial = await materialService.updateMaterial(materialId, { title })
-        
-        if (!updatedMaterial) {
-            return res.status(404).json({ success: false, message: 'Không tìm thấy tài liệu' })
+            res.json({
+                success: true,
+                message: 'Lấy danh sách tài liệu thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
         }
+    }
 
-        res.status(200).json({ success: true, data: updatedMaterial })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
+    async updateMaterial(req, res, next) {
+        try {
+            const { courseId, materialId } = req.params
+            const { title } = req.body
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            const result = await materialService.updateMaterial({
+                courseId,
+                materialId,
+                title,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Cập nhật tiêu đề thành công',
+                data: result
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    async deleteMaterial(req, res, next) {
+        try {
+            const { courseId, materialId } = req.params
+            const userId = req.user.id
+            const userRole = req.user.role?.toUpperCase()
+
+            await materialService.deleteMaterial({
+                courseId,
+                materialId,
+                userId,
+                userRole
+            })
+
+            res.json({
+                success: true,
+                message: 'Đã xóa tài liệu thành công'
+            })
+        } catch (error) {
+            next(error)
+        }
     }
 }
 
-// [DELETE] /materials/:materialId
-export const deleteMaterial = async (req, res) => {
-    try {
-        const { materialId } = req.params
-        
-        // Gọi service xóa (đã bao gồm bước xóa trên Cloudinary)
-        await materialService.deleteMaterial(materialId)
-
-        res.status(200).json({ success: true, message: 'Đã xóa tài liệu thành công' })
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message })
-    }
-}
+export default new MaterialController()
 ```
 
 ### src\app\controllers\notification.controller.js
@@ -1115,9 +1157,9 @@ class SubmissionController {
         try {
             const assignmentId = req.params.id
             const studentId = req.user.id
-            const file = req.file
+            const files = req.files
 
-            if (!file) {
+            if (!files) {
                 return res.status(400).json({
                     success: false,
                     message: 'Vui lòng upload file',
@@ -1127,7 +1169,7 @@ class SubmissionController {
             const result = await submissionService.createSubmission({
                 assignmentId,
                 studentId,
-                file,
+                files,
             })
 
             res.status(201).json({
@@ -1297,6 +1339,28 @@ class SubmissionController {
         }
     }
 
+    async adjustScore(req, res, next) {
+        try {
+            const submissionId = req.params.id
+            const lecturerId = req.user.id
+            const { score } = req.body
+    
+            const result = await submissionService.adjustScore({
+                submissionId,
+                lecturerId,
+                newScore: score,
+            })
+    
+            res.json({
+                success: true,
+                message: `Điều chỉnh điểm thành công: ${result.adjusted.oldScore} → ${result.adjusted.newScore}`,
+                data: result,
+            })
+        } catch (error) {
+            next(error)
+        }
+    }
+
     async getFeedbacksByAssignment(req, res, next) {
         try {
             const assignmentId = req.params.id
@@ -1319,6 +1383,118 @@ class SubmissionController {
 }
 
 export default new SubmissionController()
+```
+
+### src\app\controllers\syllabus.controller.js
+```js
+import { syllabusService } from '../services/syllabus.service.js'
+import Course from '@/models/course'
+import { notifySyllabusNew } from '../services/notification.service'
+
+const isLecturerOfCourse = async (userId, courseId) => {
+    const course = await Course.findById(courseId)
+    if (!course) return false
+    return course.lecturerId.toString() === userId.toString()
+}
+
+// [GET] /:courseId/syllabus
+export const getSyllabus = async (req, res, next) => {
+    try {
+        const { courseId } = req.params
+        const syllabus = await syllabusService.getSyllabusByCourseId(courseId)
+        res.status(200).json({ success: true, data: syllabus || {} })
+    } catch (error) {
+        next(error)
+    }
+}
+
+// [POST] /:courseId/syllabus
+export const uploadSyllabus = async (req, res, next) => {
+    try {
+        const { courseId } = req.params
+        const userId = req.user?.id
+
+        const isLecturer = await isLecturerOfCourse(userId, courseId)
+        if (!isLecturer) {
+            return res.status(403).json({ success: false, message: 'Only course lecturer can upload syllabus' })
+        }
+
+        const file = req.files?.[0]
+        if (!file) {
+            return res.status(400).json({ success: false, message: 'No file provided' })
+        }
+
+        const syllabusData = {
+            title: req.body.title || file.originalname,
+            fileUrl: file.path,
+            publicId: file.filename,
+        }
+
+        // createSyllabus tự xử lý: nếu đã có thì update, chưa có thì create
+        const existingBefore = await syllabusService.getSyllabusByCourseId(courseId)
+        const isUpdate = !!existingBefore
+
+        const syllabus = await syllabusService.createSyllabus(courseId, syllabusData)
+
+        // 👇 Thông báo SV (fire-and-forget)
+        notifySyllabusNew({ courseId, isUpdate }).catch((err) =>
+            console.error('[Notification] notifySyllabusNew failed:', err)
+        )
+
+        res.status(201).json({ success: true, data: syllabus })
+    } catch (error) {
+        next(error)
+    }
+}
+
+// [PATCH] /:courseId/syllabus
+export const updateSyllabus = async (req, res, next) => {
+    try {
+        const { courseId } = req.params
+        const userId = req.user?.id
+
+        const isLecturer = await isLecturerOfCourse(userId, courseId)
+        if (!isLecturer) {
+            return res.status(403).json({ success: false, message: 'Only course lecturer can update syllabus' })
+        }
+
+        const file = req.files?.[0]
+        const updateData = {}
+        if (req.body.title) updateData.title = req.body.title
+        if (file) {
+            updateData.fileUrl = file.path
+            updateData.publicId = file.filename
+        }
+
+        const syllabus = await syllabusService.updateSyllabus(courseId, updateData)
+
+        notifySyllabusNew({ courseId, isUpdate: true }).catch((err) =>
+            console.error('[Notification] notifySyllabusNew failed:', err)
+        )
+
+        res.status(200).json({ success: true, data: syllabus })
+    } catch (error) {
+        next(error)
+    }
+}
+
+// [DELETE] /:courseId/syllabus
+export const deleteSyllabus = async (req, res, next) => {
+    try {
+        const { courseId } = req.params
+        const userId = req.user?.id
+
+        const isLecturer = await isLecturerOfCourse(userId, courseId)
+        if (!isLecturer) {
+            return res.status(403).json({ success: false, message: 'Only course lecturer can delete syllabus' })
+        }
+
+        await syllabusService.deleteSyllabus(courseId)
+        res.status(200).json({ success: true, message: 'Syllabus deleted' })
+    } catch (error) {
+        next(error)
+    }
+}
 ```
 
 ### src\app\controllers\user.controller.js
@@ -1489,7 +1665,7 @@ const fileFilter = (req, file, cb) => {
 
 const upload = multer({
     storage,
-    limits: { fileSize: 5 * 1024 * 1024 },
+    limits: { fileSize: 50 * 1024 * 1024 },
     fileFilter,
 })
 
@@ -1498,28 +1674,95 @@ export default upload
 
 ### src\app\services\announcement.service.js
 ```js
+import mongoose from 'mongoose'
+import Course from '../../models/course.js' // Chỉnh lại đường dẫn model cho khớp
+import CourseStudent from '../../models/course-student.js'
 import Announcement from '../../models/announcement.js'
+import { notifyAnnouncementNew } from './notification.service.js'
 
-const createAnnouncement = async (data) => {
-    return await Announcement.create(data)
+const sanitizeText = (text) => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const createError = (status, message) => {
+    const err = new Error(message)
+    err.status = status
+    return err
 }
 
-const getAnnouncementsByCourseId = async (courseId) => {
-    return await Announcement.find({ courseId })
-        .sort({ createdAt: -1 })
-        .populate('createdBy', 'name avatar')
+class AnnouncementService {
+    async createAnnouncement({ courseId, content, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+        if (!content || content.trim().length === 0) throw createError(400, 'Nội dung không được để trống')
+        
+        content = content.trim()
+        if (content.length > 2000) throw createError(400, 'Nội dung không được vượt quá 2000 ký tự')
+        content = sanitizeText(content)
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
+
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới có quyền đăng thông báo')
+        }
+
+        const newAnnouncement = await Announcement.create({
+            courseId,
+            content,
+            createdBy: userId,
+        })
+
+        notifyAnnouncementNew({ courseId, content }).catch((err) =>
+            console.error('[Notification] notifyAnnouncementNew failed:', err)
+        )
+
+        return newAnnouncement
+    }
+
+    async getAnnouncementsByCourse({ courseId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
+
+        if (userRole === 'LECTURER') {
+            if (course.lecturerId.toString() !== userId.toString()) {
+                throw createError(403, 'Bạn không phụ trách lớp học này')
+            }
+        } else if (userRole === 'STUDENT') {
+            const isEnrolled = await CourseStudent.findOne({ course: courseId, student: userId })
+            if (!isEnrolled) throw createError(403, 'Bạn chưa tham gia lớp học này')
+        } else {
+            throw createError(403, 'Quyền truy cập không hợp lệ')
+        }
+
+        return await Announcement.find({ courseId })
+            .sort({ createdAt: -1 })
+            .populate('createdBy', 'name avatar')
+    }
+
+    async deleteAnnouncement({ courseId, annoId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId) || !mongoose.isValidObjectId(annoId)) {
+            throw createError(400, 'ID sai định dạng')
+        }
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Khóa học không tồn tại')
+        
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới được xóa')
+        }
+
+        const announcement = await Announcement.findById(annoId)
+        if (!announcement) throw createError(404, 'Không tìm thấy thông báo')
+        if (announcement.courseId.toString() !== courseId.toString()) {
+            throw createError(400, 'Thông báo này không thuộc về khóa học đã chỉ định')
+        }
+
+        await Announcement.findByIdAndDelete(annoId)
+        return true
+    }
 }
 
-
-const deleteAnnouncement = async (annoId) => {
-    return await Announcement.findByIdAndDelete(annoId)
-}
-
-export const announcementService = {
-    createAnnouncement,
-    getAnnouncementsByCourseId,
-    deleteAnnouncement,
-}
+export default new AnnouncementService()
 ```
 
 ### src\app\services\assignment.service.js
@@ -1630,15 +1873,26 @@ export const createAssignmentService = async (courseId, lecturerId, data) => {
 }
 
 export const getAssignmentsByCourseService = async (courseId, user) => {
+    await checkCourseAccess(courseId, user)
     validateObjectId(courseId, 'ID Khóa học không hợp lệ')
 
     await checkCourseAccess(courseId, user)
+
+    const course = await Course.findById(courseId).select('courseName').lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
 
     const assignments = await Assignment.find({ courseId })
         .sort({ createdAt: -1 })
         .lean()
 
-    return assignments.map(formatAssignmentStatus)
+    const formattedAssignments = assignments.map(assignment => formatAssignmentStatus(assignment))
+
+    return {
+        courseName: course.courseName, // Thêm trường này
+        assignments: formattedAssignments
+    }
 }
 
 export const getAssignmentByIdService = async (id, user) => {
@@ -1651,8 +1905,13 @@ export const getAssignmentByIdService = async (id, user) => {
     }
 
     await checkCourseAccess(assignment.courseId, user)
+    const course = await Course.findById(assignment.courseId).select('courseName').lean()
+    const formattedAssignment = formatAssignmentStatus(assignment)
 
-    return formatAssignmentStatus(assignment)
+    return {
+        ...formattedAssignment,
+        courseName: course ? course.courseName : null
+    }
 }
 
 export const updateAssignmentService = async (id, lecturerId, updateData) => {
@@ -1746,7 +2005,6 @@ import mongoose from 'mongoose'
 import Attendance from '@/models/attendance'
 import Course from '@/models/course'
 import CourseStudent from '@/models/course-student'
-import User from '@/models/user'
 import { abort } from '@/utils/helpers'
 
 // ─── CONSTANTS ──────────────────────────────────────────────────────────────
@@ -2005,7 +2263,45 @@ import {
     LOGIN_EXPIRE_IN,
     TOKEN_TYPE,
 } from '@/configs'
-import {abort, generateToken} from '@/utils/helpers'
+import { abort, generateToken } from '@/utils/helpers'
+
+// ─────────────────────────────────────────────
+// Helper: parse email PTIT → { year, number }
+// Email format: ten.b{year}{dept}{number}@stu.ptit.edu.vn
+// Ví dụ: binhta.b23cc029@stu.ptit.edu.vn → year='23', number='029'
+// ─────────────────────────────────────────────
+function parseEmailPTIT(email) {
+    // Lấy phần local trước @
+    const local = email.split('@')[0] // 'binhta.b23cc029'
+    const parts = local.split('.')    // ['binhta', 'b23cc029']
+
+    // Phần cuối chứa khóa + khoa + số
+    const codePart = parts[parts.length - 1] // 'b23cc029'
+
+    // Regex: b{2 chữ số năm}{chữ cái khoa}{3 chữ số}
+    // b23cc029 → year=23, number=029
+    const match = codePart.match(/^b(\d{2})[a-z]+(\d{3})$/i)
+    if (!match) return null
+
+    return {
+        year: match[1],   // '23'
+        number: match[2], // '029'
+    }
+}
+
+// Helper: parse userCode PTIT → { year, number }
+// UserCode format: B{year}D{dept}{number}
+// Ví dụ: B23DCCC029 → year='23', number='029'
+function parseUserCode(userCode) {
+    // B23DCCC029 → B + 23 + D + CCC + 029
+    const match = userCode.match(/^B(\d{2})D[A-Z]+(\d{3})$/i)
+    if (!match) return null
+
+    return {
+        year: match[1],   // '23'
+        number: match[2], // '029'
+    }
+}
 
 /**
  * ===============================
@@ -2013,26 +2309,65 @@ import {abort, generateToken} from '@/utils/helpers'
  * ===============================
  */
 export const registerService = async (data) => {
-    const {userCode, userCodeYear, email, password, fullName, className, birthDate} = data
+    const { userCode, userCodeYear, email, password, fullName, className, birthDate } = data
 
+    // 1. Kiểm tra trường bắt buộc
     if (!userCode || !userCodeYear || !email || !password || !fullName) {
         abort(400, 'Thiếu thông tin đăng ký')
     }
 
+    // 2. Validate mật khẩu tối thiểu 6 ký tự
+    if (password.length < 6) {
+        abort(400, 'Mật khẩu phải có ít nhất 6 ký tự')
+    }
+
+    // 3. Validate email đúng đuôi PTIT
     if (!email.endsWith('@stu.ptit.edu.vn')) {
         abort(400, 'Email phải có đuôi @stu.ptit.edu.vn')
     }
 
-    const existingEmail = await User.findOne({email})
+    // 4. Validate email khớp với mã sinh viên
+    const emailParsed = parseEmailPTIT(email)
+    const userCodeParsed = parseUserCode(userCode)
+
+    if (!emailParsed) {
+        abort(400, 'Định dạng email không hợp lệ. Nhập đúng mail PTIT của bạn')
+    }
+
+    if (!userCodeParsed) {
+        abort(400, 'Định dạng mã sinh viên không hợp lệ. Ví dụ: B23DCCC001')
+    }
+
+    // Khóa (năm) và số thứ tự phải khớp giữa email và mã sinh viên
+    if (emailParsed.year !== userCodeParsed.year) {
+        abort(400, `Khóa trong email (B${emailParsed.year}) không khớp với mã sinh viên (B${userCodeParsed.year})`)
+    }
+
+    if (emailParsed.number !== userCodeParsed.number) {
+        abort(400, `Số thứ tự trong email (${emailParsed.number}) không khớp với mã sinh viên (${userCodeParsed.number})`)
+    }
+
+    // 5. Kiểm tra trùng lặp
+    const existingEmail = await User.findOne({ email })
     if (existingEmail) {
-        abort(409, 'Email đã tồn tại')
+        if (!existingEmail.emailVerified) {
+            // Chưa xác thực → xóa luôn, cho đăng ký lại (kể cả token còn hạn)
+            await User.deleteOne({ _id: existingEmail._id })
+        } else {
+            abort(409, 'Email đã tồn tại')
+        }
     }
 
-    const existingUserCode = await User.findOne({userCode})
+    const existingUserCode = await User.findOne({ userCode })
     if (existingUserCode) {
-        abort(409, 'Mã sinh viên đã tồn tại')
+        if (!existingUserCode.emailVerified) {
+            await User.deleteOne({ _id: existingUserCode._id })
+        } else {
+            abort(409, 'Mã sinh viên đã tồn tại')
+        }
     }
 
+    // 6. Tạo tài khoản
     const hashedPassword = await bcrypt.hash(password, 10)
     const verificationToken = crypto.randomBytes(32).toString('hex')
 
@@ -2070,14 +2405,14 @@ export const registerService = async (data) => {
                     <td align="center">
                     <table width="600" cellpadding="0" cellspacing="0"
                     style="background:#ffffff;border-radius:10px;padding:40px;box-shadow:0 4px 12px rgba(0,0,0,0.08);">
-    
+
                     <tr>
                     <td align="center">
                     <h2 style="margin:0;color:#1a237e;">STUDENT MANAGEMENT SYSTEM</h2>
                     <p style="color:#666;margin-top:8px;">Hệ thống quản lý sinh viên</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td style="padding-top:30px;color:#333;font-size:16px;line-height:1.6;">
                     <p>Xin chào <strong>${fullName}</strong>,</p>
@@ -2085,7 +2420,7 @@ export const registerService = async (data) => {
                     <p>Vui lòng nhấn nút bên dưới để xác thực email và kích hoạt tài khoản của bạn.</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td align="center" style="padding:30px 0;">
                     <a href="${verifyLink}"
@@ -2096,27 +2431,27 @@ export const registerService = async (data) => {
                     </a>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td style="color:#666;font-size:14px;line-height:1.6;">
                     <p>Liên kết này sẽ hết hạn sau <strong>24 giờ</strong>.</p>
                     <p>Nếu bạn không thực hiện đăng ký, vui lòng bỏ qua email này.</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td style="padding-top:20px;border-top:1px solid #eee;color:#999;font-size:13px;">
                     <p>Nếu nút trên không hoạt động, hãy sao chép link sau vào trình duyệt:</p>
                     <p style="word-break:break-all;color:#1a237e;">${verifyLink}</p>
                     </td>
                     </tr>
-    
+
                     <tr>
                     <td align="center" style="padding-top:30px;color:#aaa;font-size:12px;">
                     © ${new Date().getFullYear()} Student Management System. All rights reserved.
                     </td>
                     </tr>
-    
+
                     </table>
                     </td>
                     </tr>
@@ -2134,6 +2469,7 @@ export const registerService = async (data) => {
 
     return true
 }
+
 /**
  * ===============================
  * VERIFY EMAIL
@@ -2146,7 +2482,7 @@ export const verifyEmailService = async (token) => {
 
     const user = await User.findOne({
         verificationToken: token,
-        verificationTokenExpires: {$gt: Date.now()},
+        verificationTokenExpires: { $gt: Date.now() },
     })
 
     if (!user) {
@@ -2168,8 +2504,8 @@ export const verifyEmailService = async (token) => {
  * LOGIN
  * ===============================
  */
-export const loginService = async ({email, password}) => {
-    const user = await User.findOne({email})
+export const loginService = async ({ email, password }) => {
+    const user = await User.findOne({ email })
 
     if (!user) {
         throw new Error('Email hoặc mật khẩu không đúng')
@@ -2217,7 +2553,6 @@ export const loginService = async ({email, password}) => {
  * ===============================
  */
 export const forgotPasswordService = async (email) => {
-
     if (!email) {
         throw new Error('Email không hợp lệ')
     }
@@ -2250,7 +2585,7 @@ export const forgotPasswordService = async (email) => {
                 </h2>
 
                 <p style="font-size:15px; color:#555;">
-                    Xin chào,
+                    Xin chào <strong>${user.fullName}</strong>,
                 </p>
 
                 <p style="font-size:15px; color:#555;">
@@ -2304,14 +2639,18 @@ export const forgotPasswordService = async (email) => {
  * ===============================
  */
 export const resetPasswordService = async (token, newPassword) => {
-
     if (!token || !newPassword) {
         throw new Error('Token hoặc mật khẩu không hợp lệ')
     }
 
+    // Validate mật khẩu mới tối thiểu 6 ký tự
+    if (newPassword.length < 6) {
+        throw new Error('Mật khẩu phải có ít nhất 6 ký tự')
+    }
+
     const user = await User.findOne({
         resetPasswordToken: token,
-        resetPasswordExpires: { $gt: Date.now() }
+        resetPasswordExpires: { $gt: Date.now() },
     })
 
     if (!user) {
@@ -2329,10 +2668,19 @@ export const resetPasswordService = async (token, newPassword) => {
     return true
 }
 
+/**
+ * ===============================
+ * CHANGE PASSWORD
+ * ===============================
+ */
 export const changePasswordService = async (userId, oldPassword, newPassword) => {
-
     if (!oldPassword || !newPassword) {
         throw new Error('Thiếu mật khẩu')
+    }
+
+    // Validate mật khẩu mới tối thiểu 6 ký tự
+    if (newPassword.length < 6) {
+        throw new Error('Mật khẩu mới phải có ít nhất 6 ký tự')
     }
 
     const user = await User.findById(userId)
@@ -2363,7 +2711,7 @@ import CourseStudent from '@/models/course-student'
 import Course from '@/models/course'
 import User from '@/models/user'
 import { abort, splitFullName } from '@/utils/helpers'
-import { readExcelFile, validateExcelData, parseExcelData, createExcelFile } from '@/utils/helpers/excel.helper'
+import { readExcelFile, validateExcelData, createExcelFile } from '@/utils/helpers/excel.helper'
 
 // ==========================================
 // VALIDATION UTILITIES
@@ -2950,10 +3298,9 @@ export const getStudentsByCourseService = async (courseId, userId, userRole, opt
 
 ### src\app\services\course.service.js
 ```js
-
 import mongoose from 'mongoose'
 import Course from '@/models/course'
-import CourseStudent from '@/models/course-student' // 🎯 Bổ sung import
+import CourseStudent from '@/models/course-student' 
 import { abort } from '@/utils/helpers'
 
 const validateObjectId = (id) => {
@@ -3178,48 +3525,137 @@ export const sendEmail = async ({ to, subject, html }) => {
 
 ### src\app\services\material.service.js
 ```js
+import mongoose from 'mongoose'
+import Course from '../../models/course.js'
+import CourseStudent from '../../models/course-student.js'
 import Material from '../../models/material.js'
 import cloudinary from '../../configs/cloudinary.js'
+import { notifyMaterialNew } from './notification.service.js'
 
-// Lưu thông tin tài liệu mới vào DB (sau khi đã upload lên Cloudinary ở middleware)
-const createMaterial = async (data) => {
-    return await Material.create(data)
+const sanitizeText = (text) => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const createError = (status, message) => {
+    const err = new Error(message)
+    err.status = status
+    return err
 }
 
-// Lấy danh sách tài liệu của 1 lớp học (mới nhất lên đầu)
-const getMaterialsByCourseId = async (courseId) => {
-    return await Material.find({ courseId }).sort({ createdAt: -1 })
-}
+class MaterialService {
+    async uploadMaterials({ courseId, title, files, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+        if (!files || files.length === 0) throw createError(400, 'Không tìm thấy file đính kèm. Vui lòng kiểm tra lại')
 
-// Cập nhật tài liệu (Thường thì chỉ update Tiêu đề - title)
-const updateMaterial = async (materialId, updateData) => {
-    return await Material.findByIdAndUpdate(materialId, updateData, { new: true })
-}
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
 
-// Xóa tài liệu (Xóa trên Cloudinary trước, xóa DB sau)
-const deleteMaterial = async (materialId) => {
-    // 1. Tìm tài liệu để lấy publicId
-    const material = await Material.findById(materialId)
-    if (!material) {
-        throw new Error('Không tìm thấy tài liệu này')
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới có quyền tải tài liệu')
+        }
+
+        const safeTitle = title ? sanitizeText(title.trim()) : null
+        const materials = []
+        const titles = []
+        
+        for (const file of files) {
+            const hasExtension = file.originalname.includes('.')
+            const ext = hasExtension ? file.originalname.split('.').pop().toLowerCase() : 'unknown'
+            
+            const materialData = {
+                courseId,
+                title: safeTitle || file.originalname,
+                fileUrl: file.path,                
+                publicId: file.filename,           
+                type: ext,                         
+            }
+            
+            const newMaterial = await Material.create(materialData)
+            materials.push(newMaterial)
+            titles.push(safeTitle || file.originalname) 
+        }
+
+        notifyMaterialNew({ courseId, titles }).catch((err) =>
+            console.error('[Notification] notifyMaterialNew failed:', err)
+        )
+
+        return materials
     }
 
-    // 2. Xóa file vật lý trên Cloudinary
-    // Nhớ phải có resource_type: 'raw' để xóa đúng loại file document/code
-    if (material.publicId) {
-        await cloudinary.uploader.destroy(material.publicId, { resource_type: 'raw' })
+    async getMaterialsByCourse({ courseId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId)) throw createError(400, 'Course ID sai định dạng')
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Không tìm thấy khóa học')
+
+        if (userRole === 'LECTURER') {
+            if (course.lecturerId.toString() !== userId.toString()) {
+                throw createError(403, 'Bạn không phụ trách lớp học này')
+            }
+        } else if (userRole === 'STUDENT') {
+            const isEnrolled = await CourseStudent.findOne({ course: courseId, student: userId })
+            if (!isEnrolled) throw createError(403, 'Bạn chưa tham gia lớp học này')
+        } else {
+            throw createError(403, 'Quyền truy cập không hợp lệ')
+        }
+
+        return await Material.find({ courseId }).sort({ createdAt: -1 })
     }
 
-    // 3. Xóa bản ghi trong Database
-    return await Material.findByIdAndDelete(materialId)
+    async updateMaterial({ courseId, materialId, title, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId) || !mongoose.isValidObjectId(materialId)) {
+            throw createError(400, 'ID sai định dạng')
+        }
+        if (!title || title.trim().length === 0) throw createError(400, 'Tiêu đề không được để trống')
+        
+        title = sanitizeText(title.trim())
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Khóa học không tồn tại')
+
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới được cập nhật')
+        }
+
+        const material = await Material.findById(materialId)
+        if (!material) throw createError(404, 'Không tìm thấy tài liệu')
+        if (material.courseId.toString() !== courseId.toString()) {
+            throw createError(400, 'Tài liệu không thuộc khóa học này')
+        }
+
+        return await Material.findByIdAndUpdate(materialId, { title }, { new: true })
+    }
+
+    async deleteMaterial({ courseId, materialId, userId, userRole }) {
+        if (!mongoose.isValidObjectId(courseId) || !mongoose.isValidObjectId(materialId)) {
+            throw createError(400, 'ID sai định dạng')
+        }
+
+        const course = await Course.findById(courseId)
+        if (!course) throw createError(404, 'Khóa học không tồn tại')
+        
+        if (userRole !== 'LECTURER' || course.lecturerId.toString() !== userId.toString()) {
+            throw createError(403, 'Chỉ giảng viên phụ trách lớp mới được xóa')
+        }
+
+        const material = await Material.findById(materialId) 
+        if (!material) throw createError(404, 'Tài liệu không tồn tại hoặc đã bị xóa')
+        if (material.courseId.toString() !== courseId.toString()) {
+            throw createError(400, 'Tài liệu này không thuộc về khóa học đã chỉ định')
+        }
+
+        if (material.publicId) {
+            try {
+                await cloudinary.uploader.destroy(material.publicId, { resource_type: 'raw' })
+            } catch (err) {
+                console.error('Lỗi khi xóa file trên Cloudinary:', err)
+            }
+        }
+
+        await Material.findByIdAndDelete(materialId)
+        return true
+    }
 }
 
-export const materialService = {
-    createMaterial,
-    getMaterialsByCourseId,
-    updateMaterial,
-    deleteMaterial,
-}
+export default new MaterialService()
 ```
 
 ### src\app\services\notification.service.js
@@ -3228,15 +3664,14 @@ import Notification from '../../models/notification'
 import CourseStudent from '../../models/course-student'
 import Assignment from '../../models/assignment'
 import Course from '../../models/course'
+import Submission from '../../models/submission'
 import { abort } from '@/utils/helpers'
+import mongoose from 'mongoose'
 
 // ─────────────────────────────────────────────
 // Helper nội bộ
 // ─────────────────────────────────────────────
 
-/**
- * Tạo một thông báo cho nhiều user cùng lúc (bulk insert)
- */
 async function notifyMany(userIds, { type, title, message, metadata = {} }) {
     if (!userIds.length) return
     const docs = userIds.map((userId) => ({
@@ -3249,15 +3684,18 @@ async function notifyMany(userIds, { type, title, message, metadata = {} }) {
     await Notification.insertMany(docs, { ordered: false })
 }
 
-/**
- * Tạo một thông báo cho một user
- */
 async function notifyOne(userId, { type, title, message, metadata = {} }) {
     await Notification.create({ user: userId, type, title, message, metadata })
 }
 
+// Helper dùng chung: lấy tất cả SV của một lớp
+async function getStudentIdsByCourse(courseId) {
+    const enrollments = await CourseStudent.find({ course: courseId }).lean()
+    return enrollments.map((e) => e.student)
+}
+
 // ─────────────────────────────────────────────
-// Trigger functions — gọi từ các service khác
+// Trigger functions
 // ─────────────────────────────────────────────
 
 /**
@@ -3272,19 +3710,13 @@ export async function notifyAssignmentNew(assignmentId) {
 
     const courseId = assignment.courseId._id
     const courseName = assignment.courseId.courseName
-
-    // Lấy danh sách sinh viên đang học lớp này
-    const enrollments = await CourseStudent.find({ course: courseId }).lean()
-    const studentIds = enrollments.map((e) => e.student)
+    const studentIds = await getStudentIdsByCourse(courseId)
 
     await notifyMany(studentIds, {
         type: 'ASSIGNMENT_NEW',
         title: `📚 Bài tập mới: ${assignment.title}`,
         message: `Lớp ${courseName} vừa có bài tập mới. Hạn nộp: ${formatDate(assignment.dueDate)}.`,
-        metadata: {
-            courseId,
-            assignmentId: assignment._id,
-        },
+        metadata: { courseId, assignmentId: assignment._id },
     })
 }
 
@@ -3293,8 +3725,6 @@ export async function notifyAssignmentNew(assignmentId) {
  * Gọi từ: tasks/index.js (cron job)
  */
 export async function notifyAssignmentDeadline(assignmentId) {
-    const Submission = (await import('../../models/submission')).default
-
     const assignment = await Assignment.findById(assignmentId)
         .populate('courseId', 'courseName')
         .lean()
@@ -3303,28 +3733,20 @@ export async function notifyAssignmentDeadline(assignmentId) {
     const courseId = assignment.courseId._id
     const courseName = assignment.courseId.courseName
 
-    // Lấy SV trong lớp
-    const enrollments = await CourseStudent.find({ course: courseId }).lean()
-    const allStudentIds = enrollments.map((e) => e.student.toString())
+    const allStudentIds = (await getStudentIdsByCourse(courseId)).map((id) => id.toString())
 
-    // Lọc ra những SV đã nộp rồi
     const submitted = await Submission.find({
         assignment: assignmentId,
         status: { $in: ['SUBMITTED', 'LATE', 'GRADED'] },
     }).lean()
     const submittedIds = new Set(submitted.map((s) => s.student.toString()))
-
-    // Chỉ nhắc những SV chưa nộp
     const pendingIds = allStudentIds.filter((id) => !submittedIds.has(id))
 
     await notifyMany(pendingIds, {
         type: 'ASSIGNMENT_DEADLINE',
         title: `⏰ Sắp hết hạn: ${assignment.title}`,
         message: `Bài tập lớp ${courseName} sẽ hết hạn vào ${formatDate(assignment.dueDate)}. Hãy nộp sớm!`,
-        metadata: {
-            courseId,
-            assignmentId: assignment._id,
-        },
+        metadata: { courseId, assignmentId: assignment._id },
     })
 }
 
@@ -3338,13 +3760,10 @@ export async function notifyStudentFeedback({ submissionId, studentName, assignm
         .lean()
     if (!assignment) return
 
-    const lecturerId = assignment.courseId.lecturerId
-    const courseName = assignment.courseId.courseName
-
-    await notifyOne(lecturerId, {
+    await notifyOne(assignment.courseId.lecturerId, {
         type: 'STUDENT_FEEDBACK',
         title: '💬 Sinh viên gửi phản hồi',
-        message: `${studentName} vừa gửi phản hồi về bài "${assignment.title}" - ${courseName}.`,
+        message: `${studentName} vừa gửi phản hồi về bài "${assignment.title}" - ${assignment.courseId.courseName}.`,
         metadata: {
             courseId: assignment.courseId._id,
             assignmentId: assignment._id,
@@ -3355,7 +3774,7 @@ export async function notifyStudentFeedback({ submissionId, studentName, assignm
 
 /**
  * [GV chấm bài xong] → thông báo SV
- * Gọi từ: submission.service (gradeSubmission)
+ * Gọi từ: submission.service (gradeSubmissionAI)
  */
 export async function notifySubmissionGraded({ submissionId, studentId, assignmentId, score }) {
     const assignment = await Assignment.findById(assignmentId)
@@ -3397,14 +3816,73 @@ export async function notifyFeedbackReplied({ submissionId, studentId, assignmen
     })
 }
 
+/**
+ * [GV đăng thông báo lớp] → thông báo tất cả SV trong lớp
+ * Gọi từ: announcement.controller (createAnnouncement)
+ */
+export async function notifyAnnouncementNew({ courseId, content }) {
+    const course = await Course.findById(courseId).lean()
+    if (!course) return
+
+    const studentIds = await getStudentIdsByCourse(courseId)
+
+    // Cắt ngắn content nếu quá dài để hiển thị trong thông báo
+    const preview = content.length > 80 ? content.slice(0, 80) + '...' : content
+
+    await notifyMany(studentIds, {
+        type: 'ANNOUNCEMENT_NEW',
+        title: `📢 Thông báo lớp: ${course.courseName}`,
+        message: preview,
+        metadata: { courseId: course._id },
+    })
+}
+
+/**
+ * [GV upload tài liệu mới] → thông báo tất cả SV trong lớp
+ * Gọi từ: material.controller (uploadMaterials)
+ */
+export async function notifyMaterialNew({ courseId, titles }) {
+    const course = await Course.findById(courseId).lean()
+    if (!course) return
+
+    const studentIds = await getStudentIdsByCourse(courseId)
+
+    const titleText = titles.length === 1
+        ? `"${titles[0]}"`
+        : `${titles.length} tài liệu mới`
+
+    await notifyMany(studentIds, {
+        type: 'MATERIAL_NEW',
+        title: `📎 Tài liệu mới: ${course.courseName}`,
+        message: `Giảng viên vừa upload ${titleText} vào lớp ${course.courseName}.`,
+        metadata: { courseId: course._id },
+    })
+}
+
+/**
+ * [GV upload/cập nhật đề cương] → thông báo tất cả SV trong lớp
+ * Gọi từ: syllabus.controller (uploadSyllabus, updateSyllabus)
+ */
+export async function notifySyllabusNew({ courseId, isUpdate = false }) {
+    const course = await Course.findById(courseId).lean()
+    if (!course) return
+
+    const studentIds = await getStudentIdsByCourse(courseId)
+
+    await notifyMany(studentIds, {
+        type: 'SYLLABUS_NEW',
+        title: `📖 Đề cương lớp: ${course.courseName}`,
+        message: isUpdate
+            ? `Đề cương lớp ${course.courseName} vừa được cập nhật.`
+            : `Đề cương lớp ${course.courseName} vừa được đăng tải.`,
+        metadata: { courseId: course._id },
+    })
+}
+
 // ─────────────────────────────────────────────
 // CRUD cho controller
 // ─────────────────────────────────────────────
 
-/**
- * Lấy danh sách thông báo của user đang đăng nhập
- * Có phân trang và filter theo type/isRead
- */
 export async function getNotificationsService(userId, query = {}) {
     const { page = 1, limit = 20, type, isRead } = query
 
@@ -3436,28 +3914,19 @@ export async function getNotificationsService(userId, query = {}) {
     }
 }
 
-/**
- * Đánh dấu một thông báo là đã đọc
- */
 export async function markAsReadService(notificationId, userId) {
-    const notification = await Notification.findOne({
-        _id: notificationId,
-        user: userId,
-    })
-
-    if (!notification) {
-        abort(404, 'Không tìm thấy thông báo')
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
     }
+
+    const notification = await Notification.findOne({ _id: notificationId, user: userId })
+    if (!notification) abort(404, 'Không tìm thấy thông báo')
 
     notification.isRead = true
     await notification.save()
-
     return notification
 }
 
-/**
- * Đánh dấu TẤT CẢ thông báo của user là đã đọc
- */
 export async function markAllAsReadService(userId) {
     const result = await Notification.updateMany(
         { user: userId, isRead: false },
@@ -3466,19 +3935,14 @@ export async function markAllAsReadService(userId) {
     return { modifiedCount: result.modifiedCount }
 }
 
-/**
- * Xóa một thông báo (chỉ owner mới xóa được)
- */
 export async function deleteNotificationService(notificationId, userId) {
-    const notification = await Notification.findOneAndDelete({
-        _id: notificationId,
-        user: userId,
-    })
-
-    if (!notification) {
-        abort(404, 'Không tìm thấy thông báo hoặc bạn không có quyền xóa')
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
     }
 
+    const notification = await Notification.findOneAndDelete({ _id: notificationId, user: userId })
+
+    if (!notification) abort(404, 'Không tìm thấy thông báo hoặc bạn không có quyền xóa')
     return { deleted: true }
 }
 
@@ -3496,6 +3960,7 @@ function formatDate(date) {
 ### src\app\services\submission.service.js
 ```js
 import mammoth from 'mammoth'
+import path from 'path'
 import Submission from '../../models/submission'
 import Assignment from '../../models/assignment'
 import CourseStudent from '../../models/course-student'
@@ -3531,6 +3996,39 @@ function extractPdfText(buffer) {
 
         parser.parseBuffer(buffer)
     })
+}
+
+const TEXT_EXTENSIONS = ['.txt', '.js', '.ts', '.tsx', '.py', '.java', '.c', '.cpp', '.json', '.md']
+const PDF_EXTENSIONS  = ['.pdf']
+const DOCX_EXTENSIONS = ['.docx', '.doc']
+const SUPPORTED_EXTENSIONS = [...TEXT_EXTENSIONS, ...PDF_EXTENSIONS, ...DOCX_EXTENSIONS]
+
+async function extractTextFromFileItem({ fileUrl, fileName }) {
+    const ext = path.extname(fileName || fileUrl || '').toLowerCase()
+    const matchedExt = SUPPORTED_EXTENSIONS.includes(ext)
+
+    if (!matchedExt) {
+        return { text: null, unsupported: true, ext: ext.replace('.', '') }
+    }
+
+    const fileRes = await fetch(fileUrl)
+    if (!fileRes.ok) {
+        return { text: null, fetchFailed: true }
+    }
+
+    let text = ''
+    if (PDF_EXTENSIONS.includes(ext)) {
+        const buffer = Buffer.from(await fileRes.arrayBuffer())
+        text = await extractPdfText(buffer)
+    } else if (DOCX_EXTENSIONS.includes(ext)) {
+        const buffer = Buffer.from(await fileRes.arrayBuffer())
+        const result = await mammoth.extractRawText({ buffer })
+        text = result.value
+    } else {
+        text = await fileRes.text()
+    }
+
+    return { text, unsupported: false, fetchFailed: false }
 }
 
 async function getSubmissionAndVerifyLecturer(submissionId, lecturerId) {
@@ -3589,34 +4087,39 @@ async function getSubmissionAndVerifyAccess(submissionId, user) {
 }
 
 class SubmissionService {
-    async createSubmission({assignmentId, studentId, file}) {
+    async createSubmission({ assignmentId, studentId, files }) {
         const assignment = await Assignment.findById(assignmentId)
         if (!assignment) {
             abort(404, 'Bài tập không tồn tại')
         }
-
+ 
         const isInCourse = await CourseStudent.exists({
             course: assignment.courseId,
             student: studentId,
         })
-
         if (!isInCourse) {
             abort(403, 'Bạn không thuộc lớp học của bài tập này')
         }
-
-        if (!file || !file.path) {
-            abort(400, 'File không hợp lệ')
+ 
+        // ── THAY ĐỔI: validate files array thay vì single file ──
+        if (!files || files.length === 0) {
+            abort(400, 'Vui lòng upload ít nhất 1 file')
         }
-
+ 
+        // Map multer files → schema FileItemSchema
+        const fileList = files.map((f) => ({
+            fileUrl: f.path,
+            fileName: f.originalname,
+        }))
+ 
         try {
             const submission = await Submission.create({
                 assignment: assignmentId,
                 student: studentId,
-                fileUrl: file.path,
-                fileName: file.originalname,
+                files: fileList,        // ← lưu array nhiều file
                 status: 'SUBMITTED',
             })
-
+ 
             return submission
         } catch (error) {
             if (error.code === 11000) {
@@ -3651,76 +4154,88 @@ class SubmissionService {
         return submission
     }
 
-    async getMySubmissions({studentId}) {
-        const submissions = await Submission.find({student: studentId})
-            .populate('assignment', 'title description dueDate course')
-            .sort({createdAt: -1})
+    async getMySubmissions({ studentId }) {
+        const submissions = await Submission.find({ student: studentId })
+            .populate({
+                path: 'assignment',
+                select: 'title description dueDate maxScore fileUrl courseId',
+                populate: {
+                    path: 'courseId',
+                    select: 'courseCode courseName semester credits lecturerId',
+                    populate: {
+                        path: 'lecturerId',
+                        select: 'fullName email',
+                    },
+                },
+            })
+            .sort({ createdAt: -1 })
 
         return submissions
     }
 
-    async gradeSubmissionAI({submissionId, user}) {
+    async gradeSubmissionAI({ submissionId, user }) {
         const submission = await getSubmissionAndVerifyAccess(submissionId, user)
-
-        if (!submission) {
-            abort(404, 'Bài nộp không tồn tại')
-        }
+ 
         if (submission.status === 'GRADED') {
             abort(400, 'Bài nộp này đã được chấm điểm rồi')
         }
-
+ 
         const apiKey = OPENAI_API_KEY || process.env.OPENAI_API_KEY
         if (!apiKey) {
             abort(500, 'Thiếu cấu hình OPENAI_API_KEY')
         }
-
-        const fileUrl = submission.fileUrl
-        const lower = (submission.fileName || submission.fileUrl || '').toLowerCase()
-
-        const textExtensions = ['.txt', '.js', '.ts', '.tsx', '.py', '.java', '.c', '.cpp', '.json', '.md']
-        const pdfExtensions = ['.pdf']
-        const docxExtensions = ['.docx', '.doc']
-
-        const supportedExtensions = [...textExtensions, ...pdfExtensions, ...docxExtensions]
-        const matchedExt = supportedExtensions.find((ext) => lower.endsWith(ext))
-
-        if (!matchedExt) {
-            abort(400, 'Chỉ hỗ trợ chấm tự động cho file text/code, PDF và DOCX')
+ 
+        // ── THAY ĐỔI: hỗ trợ cả schema cũ (fileUrl) lẫn schema mới (files[]) ─
+        const fileList =
+            submission.files && submission.files.length > 0
+                ? submission.files
+                : submission.fileUrl
+                    ? [{ fileUrl: submission.fileUrl, fileName: submission.fileName || '' }]
+                    : []
+ 
+        if (fileList.length === 0) {
+            abort(400, 'Bài nộp không có file nào để chấm')
         }
-
-        const fileRes = await fetch(fileUrl)
-        if (!fileRes.ok) {
-            abort(500, 'Không tải được file bài nộp để chấm điểm')
+ 
+        // ── Extract text từ từng file, ghép lại ────────────────────────────
+        const MAX_CHARS_PER_FILE = Math.floor(6000 / fileList.length) // chia đều budget
+        const allStudentTexts = []
+ 
+        for (const [index, fileItem] of fileList.entries()) {
+            const label = `File ${index + 1}${fileItem.fileName ? ': ' + fileItem.fileName : ''}`
+            const { text, unsupported, fetchFailed, ext } = await extractTextFromFileItem(fileItem)
+ 
+            if (unsupported) {
+                allStudentTexts.push(`### ${label}\n[Định dạng .${ext} không hỗ trợ chấm tự động — bỏ qua]`)
+            } else if (fetchFailed) {
+                allStudentTexts.push(`### ${label}\n[Không tải được file — bỏ qua]`)
+            } else {
+                allStudentTexts.push(`### ${label}\n${(text || '').slice(0, MAX_CHARS_PER_FILE)}`)
+            }
         }
-
-        let studentText = ''
-
-        if (pdfExtensions.includes(matchedExt)) {
-            const arrayBuffer = await fileRes.arrayBuffer()
-            const buffer = Buffer.from(arrayBuffer)
-            studentText = await extractPdfText(buffer)
-        } else if (docxExtensions.includes(matchedExt)) {
-            const arrayBuffer = await fileRes.arrayBuffer()
-            const buffer = Buffer.from(arrayBuffer)
-            const result = await mammoth.extractRawText({buffer})
-            studentText = result.value
-        } else {
-            studentText = await fileRes.text()
+ 
+        // Kiểm tra có ít nhất 1 file đọc được không
+        const hasReadableFile = allStudentTexts.some((t) => !t.includes('[') )
+        if (!hasReadableFile) {
+            abort(400, 'Không đọc được nội dung từ bất kỳ file nào. Chỉ hỗ trợ: text/code, PDF, DOCX')
         }
-
+ 
+        const studentText = allStudentTexts.join('\n\n---\n\n')
+ 
+        // ── Đọc nội dung đề bài (file đính kèm của assignment nếu có) ───────
         const assignment = submission.assignment || {}
         const maxScore = typeof assignment.maxScore === 'number' ? assignment.maxScore : 10
-
+ 
         let assignmentFileText = ''
         if (assignment.fileUrl) {
             try {
                 const assignmentFileRes = await fetch(assignment.fileUrl)
                 if (assignmentFileRes.ok) {
-                    const lowerAssignmentUrl = assignment.fileUrl.toLowerCase()
-                    if (lowerAssignmentUrl.endsWith('.pdf')) {
+                    const lowerUrl = assignment.fileUrl.toLowerCase()
+                    if (lowerUrl.endsWith('.pdf')) {
                         const buf = Buffer.from(await assignmentFileRes.arrayBuffer())
                         assignmentFileText = await extractPdfText(buf)
-                    } else if (lowerAssignmentUrl.endsWith('.docx') || lowerAssignmentUrl.endsWith('.doc')) {
+                    } else if (lowerUrl.endsWith('.docx') || lowerUrl.endsWith('.doc')) {
                         const buf = Buffer.from(await assignmentFileRes.arrayBuffer())
                         const result = await mammoth.extractRawText({ buffer: buf })
                         assignmentFileText = result.value
@@ -3729,32 +4244,58 @@ class SubmissionService {
                     }
                 }
             } catch (_e) {
-                // Không fetch được file đề bài thì bỏ qua, vẫn chấm bằng title + description
+                // Không fetch được file đề bài → vẫn chấm bằng title + description
             }
         }
-
+ 
+        // ── Build prompt ────────────────────────────────────────────────────
+        const fileCountNote =
+            fileList.length > 1
+                ? `Sinh viên nộp ${fileList.length} file. Hãy đánh giá tổng thể tất cả các file.\n\n`
+                : ''
+ 
         const prompt =
-            'Bạn là giảng viên chấm bài lập trình.\n\n' +
-            'Thông tin bài tập:\n' +
-            `- Tiêu đề: ${assignment.title || ''}\n` +
-            `- Mô tả: ${assignment.description || ''}\n` +
+            'Bạn là giảng viên đại học chấm bài nghiêm túc, chi tiết và tận tâm.\n\n' +
+            '## THÔNG TIN BÀI TẬP\n' +
+            `- Tiêu đề: ${assignment.title || '(không có)'}\n` +
+            `- Mô tả/Yêu cầu: ${assignment.description || '(không có)'}\n` +
             `- Thang điểm tối đa: ${maxScore}\n` +
             (assignmentFileText
-                ? '\nNội dung đề bài (file đính kèm):\n' +
-                  '----------------------\n' +
+                ? '\n## NỘI DUNG ĐỀ BÀI (file đính kèm)\n' +
+                  '---\n' +
                   `${assignmentFileText.slice(0, 3000)}\n` +
-                  '----------------------\n'
+                  '---\n'
                 : '') +
-            '\nNội dung bài nộp của sinh viên:\n' +
-            '----------------------\n' +
-            `${studentText.slice(0, 6000)}\n` +
-            '----------------------\n\n' +
-            'Yêu cầu:\n' +
-            `- Đưa ra điểm số từ 0 đến ${maxScore} dựa trên mức độ đúng yêu cầu, chất lượng code/nội dung.\n` +
-            '- Viết feedback ngắn gọn (1-3 câu) bằng tiếng Việt.\n' +
-            '- Trả về đúng định dạng JSON, không kèm giải thích thêm, dạng:\n' +
-            '  {"score": 8.5, "feedback": "Nhận xét ..."}'
-
+            '\n## BÀI NỘP CỦA SINH VIÊN\n' +
+            fileCountNote +
+            '---\n' +
+            `${studentText}\n` +
+            '---\n\n' +
+            '## NHIỆM VỤ CHẤM BÀI\n' +
+            'Hãy chấm bài theo đúng tiêu chí của một giảng viên đại học:\n\n' +
+            '1. **Phân tích từng yêu cầu** trong đề bài và đối chiếu với bài nộp.\n' +
+            '2. **Chỉ ra lỗi cụ thể**: đề cập đúng tên hàm, biến, dòng code, đoạn văn, hoặc phần nào sai/thiếu.\n' +
+            '3. **Giải thích tại sao** phần đó sai (sai logic, sai cú pháp, thiếu xử lý, v.v.).\n' +
+            '4. **Gợi ý sửa** cụ thể: viết ví dụ code hoặc cách viết lại đúng.\n' +
+            '5. **Ghi nhận điểm tốt** nếu có (cấu trúc rõ ràng, logic đúng, v.v.).\n\n' +
+            'Trả về JSON **đúng định dạng sau, không thêm bất kỳ text nào bên ngoài JSON**:\n' +
+            '{\n' +
+            '  "score": <số thực từ 0 đến ' + maxScore + '>,\n' +
+            '  "summary": "<Nhận xét tổng quan 1-2 câu về bài làm>",\n' +
+            '  "strengths": ["<điểm tốt 1>", "<điểm tốt 2>"],\n' +
+            '  "errors": [\n' +
+            '    {\n' +
+            '      "location": "<tên hàm/biến/dòng/phần cụ thể>",\n' +
+            '      "line": <số dòng (kiểu Number)>,\n' +
+            '      "snippet": "<đoạn mã cụ thể gây lỗi>",\n' +
+            '      "issue": "<mô tả lỗi>",\n' +
+            '      "suggestion": "<cách sửa cụ thể, kèm ví dụ nếu cần>"\n' +
+            '    }\n' +
+            '  ],\n' +
+            '  "feedback": "<Phản hồi tổng hợp đầy đủ bằng tiếng Việt, bao gồm điểm mạnh, lỗi và hướng cải thiện>"\n' +
+            '}'
+ 
+        // ── Gọi AI ──────────────────────────────────────────────────────────
         const aiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
             headers: {
@@ -3767,48 +4308,76 @@ class SubmissionService {
                 temperature: 0.2,
             }),
         })
-
+ 
         if (!aiRes.ok) {
             const errBody = await aiRes.json()
             console.error('Groq error:', errBody)
             abort(500, 'Không gọi được AI để chấm điểm')
         }
-
+ 
+        // ── Parse response AI ────────────────────────────────────────────────
         const aiData = await aiRes.json()
         const content = aiData?.choices?.[0]?.message?.content?.trim() || ''
-
+ 
         let score = null
         let feedback = ''
-
+        let aiFeedbackData = null
+ 
         try {
-            const parsed = JSON.parse(content)
+            const cleaned = content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()
+            const parsed = JSON.parse(cleaned)
+ 
             score = typeof parsed.score === 'number' ? parsed.score : null
-            feedback = typeof parsed.feedback === 'string' ? parsed.feedback : content
+ 
+            const parts = []
+            if (parsed.summary) parts.push(parsed.summary)
+ 
+            if (parsed.strengths?.length) {
+                parts.push('\n✅ Điểm tốt:\n' + parsed.strengths.map((s) => `• ${s}`).join('\n'))
+            }
+ 
+            if (parsed.errors?.length) {
+                parts.push(
+                    '\n❌ Lỗi cần sửa:\n' +
+                    parsed.errors
+                        .map(
+                            (e) =>
+                                // Thêm số dòng vào bản text để sinh viên xem nhanh
+                                `• [${e.location} - Dòng ${e.line}] ${e.issue}${
+                                    e.suggestion ? '\n  → Gợi ý: ' + e.suggestion : ''
+                                }`
+                        )
+                        .join('\n')
+                )
+            }
+ 
+            feedback = parts.length > 0 ? parts.join('\n') : parsed.feedback || content
+ 
+            delete parsed.score
+            aiFeedbackData = parsed
         } catch (_e) {
             feedback = content
         }
-
-        if (typeof score !== 'number' || Number.isNaN(score)) {
-            score = 0
-        }
-
+ 
+        if (typeof score !== 'number' || Number.isNaN(score)) score = 0
         if (score < 0) score = 0
         if (score > maxScore) score = maxScore
-
+ 
         submission.score = score
         submission.aiFeedback = feedback
+        submission.aiFeedbackData = aiFeedbackData
         submission.status = 'GRADED'
         submission.gradedAt = new Date()
-
+ 
         await submission.save()
-
+ 
         notifySubmissionGraded({
             submissionId: submission._id,
             studentId: submission.student,
             assignmentId: submission.assignment,
             score: submission.score,
         }).catch((err) => console.error('[Notification] notifySubmissionGraded failed:', err))
-
+ 
         return submission
     }
 
@@ -3925,6 +4494,45 @@ class SubmissionService {
         return submission
     }
 
+    async adjustScore({ submissionId, lecturerId, newScore }) {
+        // 1. Validate score
+        if (newScore === null || typeof newScore === 'undefined') {
+            abort(400, 'Điểm mới không được để trống')
+        }
+    
+        const parsedScore = Number(newScore)
+        if (isNaN(parsedScore) || parsedScore < 0) {
+            abort(400, 'Điểm không hợp lệ')
+        }
+    
+        // 2. Lấy submission + verify GV là chủ khóa học
+        const submission = await getSubmissionAndVerifyLecturer(submissionId, lecturerId)
+    
+        // 3. Bài phải đã được chấm
+        if (submission.status !== 'GRADED') {
+            abort(400, 'Bài nộp chưa được chấm điểm')
+        }
+    
+        // 4. Validate không vượt maxScore
+        const maxScore = submission.assignment?.maxScore ?? 10
+        if (parsedScore > maxScore) {
+            abort(400, `Điểm không được vượt quá điểm tối đa (${maxScore})`)
+        }
+    
+        const oldScore = submission.score
+    
+        // 5. Cập nhật điểm
+        submission.score = parsedScore
+        submission.gradedAt = new Date()
+    
+        await submission.save()
+    
+        return {
+            submission,
+            adjusted: { oldScore, newScore: parsedScore },
+        }
+    }
+
     async getFeedbacksByAssignment({ assignmentId, lecturerId }) {
         const assignment = await Assignment.findById(assignmentId).lean()
         if (!assignment) {
@@ -3949,6 +4557,80 @@ class SubmissionService {
     }
 }
 export default new SubmissionService()
+```
+
+### src\app\services\syllabus.service.js
+```js
+import Syllabus from '@/models/syllabus'
+import Course from '@/models/course'
+import cloudinary from '@/configs/cloudinary'
+
+export const syllabusService = {
+    // Create syllabus (upload file to Cloudinary)
+    async createSyllabus(courseId, data) {
+        const course = await Course.findById(courseId)
+        if (!course) throw new Error('Course not found')
+
+        const syllabus = await Syllabus.findOne({ courseId })
+        if (syllabus) {
+            // Delete old file on Cloudinary
+            if (syllabus.publicId) {
+                await cloudinary.uploader.destroy(syllabus.publicId, { resource_type: 'raw' })
+            }
+            // Update existing
+            return await Syllabus.findByIdAndUpdate(
+                syllabus._id,
+                {
+                    ...data,
+                    version: (syllabus.version || 1) + 1,
+                },
+                { new: true }
+            )
+        }
+
+        // Create new
+        return await Syllabus.create({ courseId, ...data })
+    },
+
+    // Get syllabus by courseId
+    async getSyllabusByCourseId(courseId) {
+        return await Syllabus.findOne({ courseId }).populate('courseId')
+    },
+
+    // Update syllabus (file update)
+    async updateSyllabus(courseId, data) {
+        const syllabus = await Syllabus.findOne({ courseId })
+        if (!syllabus) throw new Error('Syllabus not found')
+
+        // Delete old file if new file provided
+        if (data.fileUrl && data.publicId && syllabus.publicId) {
+            await cloudinary.uploader.destroy(syllabus.publicId, { resource_type: 'raw' })
+        }
+
+        return await Syllabus.findByIdAndUpdate(
+            syllabus._id,
+            {
+                ...data,
+                version: (syllabus.version || 1) + 1,
+            },
+            { new: true }
+        )
+    },
+
+    // Delete syllabus
+    async deleteSyllabus(courseId) {
+        const syllabus = await Syllabus.findOne({ courseId })
+        if (!syllabus) throw new Error('Syllabus not found')
+
+        // Delete file on Cloudinary
+        if (syllabus.publicId) {
+            await cloudinary.uploader.destroy(syllabus.publicId, { resource_type: 'raw' })
+        }
+
+        return await Syllabus.findByIdAndDelete(syllabus._id)
+    },
+}
+
 ```
 
 ### src\app\services\user.service.js
@@ -4295,6 +4977,7 @@ const swaggerSpec = {
         { name: 'Auth', description: 'Authentication & Authorization' },
         { name: 'User', description: 'User management' },
         { name: 'Course', description: 'Course management' },
+        { name: 'Syllabus', description: 'Syllabus (Đề cương) APIs' },
         { name: 'Attendance', description: 'Attendance APIs' },
         { name: 'Assignment', description: 'Assignment APIs' },
         { name: 'Submission', description: 'Submission APIs' },
@@ -5292,10 +5975,12 @@ const swaggerSpec = {
                 summary: 'Nộp bài tập',
                 description: `
 Nộp bài cho một assignment cụ thể.
-
+ 
 - Yêu cầu đăng nhập (role STUDENT).
 - Sinh viên phải thuộc lớp học (course) của assignment.
 - Mỗi sinh viên chỉ được nộp **1 lần** cho mỗi assignment.
+- Hỗ trợ upload **nhiều file** cùng lúc (tối đa 10 file, mỗi file tối đa 5MB).
+- Định dạng hỗ trợ: pdf, doc, docx, zip, rar, txt, js, ts, tsx, java, c, cpp, py.
                 `,
                 security: [{ BearerAuth: [] }],
                 parameters: [
@@ -5307,20 +5992,24 @@ Nộp bài cho một assignment cụ thể.
                         description: 'ID của assignment (MongoDB ObjectId)',
                     },
                 ],
+                // ✅ FIX: Đổi từ single file sang multiple files (upload.array('files', 10))
                 requestBody: {
                     required: true,
                     content: {
                         'multipart/form-data': {
                             schema: {
                                 type: 'object',
+                                required: ['files'],
                                 properties: {
-                                    file: {
-                                        type: 'string',
-                                        format: 'binary',
-                                        description: 'File bài nộp (pdf/doc/docx/zip/rar/txt/js/ts/tsx/java/c/cpp/py, tối đa 5MB)',
+                                    files: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            format: 'binary',
+                                        },
+                                        description: 'Một hoặc nhiều file bài nộp (pdf/doc/docx/zip/rar/txt/js/ts/tsx/java/c/cpp/py, tối đa 5MB mỗi file, tối đa 10 file)',
                                     },
                                 },
-                                required: ['file'],
                             },
                         },
                     },
@@ -5337,7 +6026,13 @@ Nộp bài cho một assignment cụ thể.
                                         id: '66f1c0...',
                                         assignment: '66f1bf...',
                                         student: '65f2...',
-                                        fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                        // ✅ FIX: schema mới lưu files[] thay vì fileUrl
+                                        files: [
+                                            {
+                                                fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                                fileName: 'bai_tap.pdf',
+                                            }
+                                        ],
                                         status: 'SUBMITTED',
                                         createdAt: '2026-03-01T10:00:00.000Z',
                                         updatedAt: '2026-03-01T10:00:00.000Z',
@@ -5347,7 +6042,7 @@ Nộp bài cho một assignment cụ thể.
                         },
                     },
                     400: {
-                        description: 'Thiếu file hoặc file không hợp lệ',
+                        description: 'Thiếu file hoặc file không hợp lệ (sai định dạng / vượt quá kích thước)',
                     },
                     401: { $ref: '#/components/responses/UnauthorizedError' },
                     403: {
@@ -5393,7 +6088,12 @@ Nộp bài cho một assignment cụ thể.
                                                 email: 'b21dccn001@stu.ptit.edu.vn',
                                                 userCode: 'B21DCCN001',
                                             },
-                                            fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                            files: [
+                                                {
+                                                    fileUrl: 'https://res.cloudinary.com/.../submissions/abc.pdf',
+                                                    fileName: 'bai_tap.pdf',
+                                                }
+                                            ],
                                             status: 'SUBMITTED',
                                             createdAt: '2026-03-01T10:00:00.000Z',
                                         },
@@ -5688,6 +6388,67 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
             }
         },
 
+        '/api/submissions/{id}/score': {
+            patch: {
+                tags: ['Submission'],
+                summary: 'Giảng viên điều chỉnh điểm bài nộp',
+                description: 'Chỉ LECTURER chủ khóa học được phép thao tác. Bài nộp phải ở trạng thái GRADED.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của bài nộp',
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['score'],
+                                properties: {
+                                    score: {
+                                        type: 'number',
+                                        example: 8.5,
+                                        description: 'Điểm mới (0 ≤ score ≤ maxScore)',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: {
+                        description: 'Điều chỉnh điểm thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Điều chỉnh điểm thành công: 6 → 8.5',
+                                    data: {
+                                        adjusted: { oldScore: 6, newScore: 8.5 },
+                                        submission: {
+                                            _id: '...',
+                                            score: 8.5,
+                                            status: 'GRADED',
+                                            gradedAt: '2025-05-01T10:00:00.000Z',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    400: { description: 'Bài nộp chưa được chấm điểm hoặc điểm không hợp lệ' },
+                    403: { description: 'Không phải giảng viên của lớp này' },
+                    404: { description: 'Không tìm thấy bài nộp' },
+                },
+            },
+        },
+
         '/api/assignments/{id}/feedbacks': {
             get: {
                 tags: ['Submission'],
@@ -5708,6 +6469,142 @@ Chấm điểm tự động một bài nộp dựa trên nội dung file (hiện
                     403: { description: 'Không phải giảng viên của lớp này' }
                 }
             }
+        },
+
+        // ==========================================
+        // SYLLABUS APIs
+        // ==========================================
+        '/api/courses/{courseId}/syllabus': {
+            get: {
+                tags: ['Syllabus'],
+                summary: 'Lấy đề cương lớp học',
+                description: 'Cả Giảng viên và Sinh viên của lớp đều xem được',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        description: 'ID của khóa học',
+                        schema: { type: 'string' },
+                    },
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy đề cương thành công',
+                        content: {
+                            'application/json': {
+                                schema: {
+                                    type: 'object',
+                                    properties: {
+                                        success: { type: 'boolean' },
+                                        data: {
+                                            type: 'object',
+                                            properties: {
+                                                _id: { type: 'string' },
+                                                courseId: { type: 'string' },
+                                                title: { type: 'string' },
+                                                fileUrl: { type: 'string' },
+                                                publicId: { type: 'string' },
+                                                version: { type: 'number' },
+                                                createdAt: { type: 'string' },
+                                                updatedAt: { type: 'string' },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    404: { description: 'Đề cương không tìm thấy' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            post: {
+                tags: ['Syllabus'],
+                summary: 'Tải lên đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được tải lên',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    files: { type: 'string', format: 'binary' },
+                                    title: { type: 'string' },
+                                },
+                                required: ['files'],
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    201: { description: 'Tải lên thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được tải lên' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            patch: {
+                tags: ['Syllabus'],
+                summary: 'Cập nhật đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được cập nhật. Tự động tăng version',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                requestBody: {
+                    content: {
+                        'multipart/form-data': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    files: { type: 'string', format: 'binary' },
+                                    title: { type: 'string' },
+                                },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    200: { description: 'Cập nhật thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được cập nhật' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
+            delete: {
+                tags: ['Syllabus'],
+                summary: 'Xóa đề cương lớp học',
+                description: 'Chỉ Giảng viên của lớp mới được xóa',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'courseId',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                    },
+                ],
+                responses: {
+                    200: { description: 'Xóa thành công' },
+                    403: { description: 'Forbidden: Chỉ Giảng viên của lớp được xóa' },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                },
+            },
         },
 
         // ==========================================
@@ -6304,7 +7201,217 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                 }
             }
         },
-        
+        '/api/notifications': {
+            get: {
+                tags: ['Notification'],
+                summary: 'Lấy danh sách thông báo của user',
+                description: `
+                    Lấy danh sách thông báo của user đang đăng nhập, có hỗ trợ phân trang và filter.
+                    
+                    - Mỗi user chỉ thấy thông báo của chính mình (filter theo token).
+                    - Kết quả trả về kèm \`unreadCount\` — số thông báo chưa đọc.
+                    - Sắp xếp theo thời gian tạo mới nhất lên đầu.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'page',
+                        in: 'query',
+                        schema: { type: 'integer', default: 1, minimum: 1 },
+                        description: 'Trang hiện tại'
+                    },
+                    {
+                        name: 'limit',
+                        in: 'query',
+                        schema: { type: 'integer', default: 20, minimum: 1 },
+                        description: 'Số thông báo mỗi trang'
+                    },
+                    {
+                        name: 'type',
+                        in: 'query',
+                        schema: {
+                            type: 'string',
+                            enum: [
+                                'ASSIGNMENT_NEW',
+                                'ASSIGNMENT_DEADLINE',
+                                'SUBMISSION_GRADED',
+                                'STUDENT_FEEDBACK',
+                                'FEEDBACK_REPLIED'
+                            ]
+                        },
+                        description: 'Lọc theo loại thông báo'
+                    },
+                    {
+                        name: 'isRead',
+                        in: 'query',
+                        schema: { type: 'boolean' },
+                        description: 'Lọc theo trạng thái đã đọc / chưa đọc'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Lấy danh sách thông báo thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Lấy danh sách thông báo thành công',
+                                    data: {
+                                        notifications: [
+                                            {
+                                                _id: '6627ab1f3e4f1a0012345678',
+                                                user: '65f2ab1f3e4f1a0087654321',
+                                                type: 'ASSIGNMENT_NEW',
+                                                title: '📚 Bài tập mới: Bài tập tuần 1',
+                                                message: 'Lớp KTLT01 vừa có bài tập mới. Hạn nộp: 23:59 20/04/2026.',
+                                                isRead: false,
+                                                metadata: {
+                                                    courseId: '65f1aa1f3e4f1a0087651111',
+                                                    assignmentId: '65f1bb1f3e4f1a0087652222'
+                                                },
+                                                createdAt: '2026-04-01T08:00:00.000Z',
+                                                updatedAt: '2026-04-01T08:00:00.000Z'
+                                            }
+                                        ],
+                                        unreadCount: 5,
+                                        pagination: {
+                                            page: 1,
+                                            limit: 20,
+                                            total: 12,
+                                            totalPages: 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/read-all': {
+            patch: {
+                tags: ['Notification'],
+                summary: 'Đánh dấu tất cả thông báo là đã đọc',
+                description: `
+                    Đánh dấu toàn bộ thông báo chưa đọc của user đang đăng nhập thành đã đọc.
+                    
+                    - Trả về \`modifiedCount\` — số lượng thông báo được cập nhật.
+                    - Nếu không có thông báo chưa đọc, \`modifiedCount = 0\`.
+                            `,
+                security: [{ BearerAuth: [] }],
+                responses: {
+                    200: {
+                        description: 'Đánh dấu tất cả thông báo đã đọc thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã đánh dấu 5 thông báo là đã đọc',
+                                    data: {
+                                        modifiedCount: 5
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/{id}/read': {
+            patch: {
+                tags: ['Notification'],
+                summary: 'Đánh dấu một thông báo là đã đọc',
+                description: `
+                    Đánh dấu đã đọc cho một thông báo cụ thể theo \`id\`.
+                    
+                    - User chỉ được đánh dấu thông báo của chính mình; nếu \`id\` không thuộc user hiện tại → 404.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của thông báo (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Đánh dấu đã đọc thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã đánh dấu thông báo là đã đọc',
+                                    data: {
+                                        _id: '6627ab1f3e4f1a0012345678',
+                                        user: '65f2ab1f3e4f1a0087654321',
+                                        type: 'SUBMISSION_GRADED',
+                                        title: '✅ Bài tập đã được chấm điểm',
+                                        message: 'Bài "Bài tập tuần 1" của bạn đã được chấm. Điểm: 8.5/10.',
+                                        isRead: true,
+                                        metadata: {
+                                            courseId: '65f1aa1f3e4f1a0087651111',
+                                            assignmentId: '65f1bb1f3e4f1a0087652222',
+                                            submissionId: '65f1cc1f3e4f1a0087653333'
+                                        },
+                                        createdAt: '2026-04-01T08:00:00.000Z',
+                                        updatedAt: '2026-04-03T10:30:00.000Z'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
+ 
+        '/api/notifications/{id}': {
+            delete: {
+                tags: ['Notification'],
+                summary: 'Xóa một thông báo',
+                description: `
+                    Xóa vĩnh viễn một thông báo theo \`id\`.
+                    
+                    - User chỉ được xóa thông báo của chính mình; nếu \`id\` không thuộc user hiện tại → 404.
+                            `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        schema: { type: 'string' },
+                        description: 'ID của thông báo (MongoDB ObjectId)'
+                    }
+                ],
+                responses: {
+                    200: {
+                        description: 'Xóa thông báo thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    success: true,
+                                    message: 'Đã xóa thông báo',
+                                    data: {
+                                        deleted: true
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    404: { $ref: '#/components/responses/NotFoundError' }
+                }
+            }
+        },
     },
 }
 
@@ -6815,6 +7922,9 @@ const NotificationSchema = new mongoose.Schema(
                 'STUDENT_FEEDBACK',      // GV: sinh viên vừa gửi phản hồi
                 'SUBMISSION_GRADED',     // SV: bài nộp được chấm điểm
                 'FEEDBACK_REPLIED',      // SV: GV đã trả lời phản hồi
+                'ANNOUNCEMENT_NEW',      // SV: thông báo lớp học mới từ GV
+                'MATERIAL_NEW',          // SV: tài liệu mới được upload
+                'SYLLABUS_NEW',          // SV: đề cương mới / cập nhật
             ],
             required: true,
         },
@@ -6854,6 +7964,14 @@ export default mongoose.model('Notification', NotificationSchema)
 ```js
 const mongoose = require('mongoose')
 
+const FileItemSchema = new mongoose.Schema(
+    {
+        fileUrl: { type: String, required: true },
+        fileName: { type: String, default: '' },
+    },
+    { _id: false }
+)
+
 const SubmissionSchema = new mongoose.Schema({
     assignment: {
         type: mongoose.Schema.Types.ObjectId,
@@ -6876,9 +7994,14 @@ const SubmissionSchema = new mongoose.Schema({
         enum: ['NOT_SUBMITTED', 'SUBMITTED', 'LATE', 'GRADED'],
         default: 'NOT_SUBMITTED'
     },
+
+    files: {
+        type: [FileItemSchema],
+        default: [],
+    },
+
     fileUrl: {
         type: String,
-        required: true
     },
     score: {
         type: Number,
@@ -6889,6 +8012,23 @@ const SubmissionSchema = new mongoose.Schema({
         type: String,
         default: null
     },   
+
+    aiFeedbackData: {
+        summary: String,
+        strengths: [String],
+        errors: [
+            {
+                location: String,
+                line: Number,      // Thêm mới
+                snippet: String,   // Thêm mới
+                issue: String,
+                suggestion: String,
+                _id: false
+            }
+        ],
+        feedback: String
+    },
+    
     gradedAt: Date,
 
     ///học sinh phản hồi
@@ -6913,6 +8053,45 @@ const SubmissionSchema = new mongoose.Schema({
 SubmissionSchema.index({ assignment: 1, student: 1 }, { unique: true })
 
 module.exports = mongoose.model('Submission', SubmissionSchema)
+
+```
+
+### src\models\syllabus.js
+```js
+import mongoose from 'mongoose'
+
+const syllabusSchema = new mongoose.Schema(
+    {
+        courseId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Course',
+            required: true,
+        },
+        title: {
+            type: String,
+            required: true,
+        },
+        fileUrl: {
+            type: String,
+            required: true,
+        },
+        publicId: {
+            type: String,
+            required: true,
+        },
+        version: {
+            type: Number,
+            default: 1,
+        },
+    },
+    {
+        timestamps: true,
+    }
+)
+
+const Syllabus = mongoose.model('Syllabus', syllabusSchema)
+
+export default Syllabus
 
 ```
 
@@ -6970,6 +8149,41 @@ export const sendWithSendGrid = async ({ to, subject, html }) => {
         to: [{ email: to }],
     })
 }
+```
+
+### src\routes\announcement.route.js
+```js
+import { Router } from 'express'
+import announcementController from '@/app/controllers/announcement.controller'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { authorize } from '@/app/middleware/role.middleware'
+import { asyncHandler } from '@/utils/helpers'
+
+// BẮT BUỘC: mergeParams: true để nhận được params :courseId từ course.route truyền sang
+const announcementRouter = Router({ mergeParams: true })
+
+// GET: Ai cũng xem được (chỉ cần đăng nhập)
+// Route thực tế sẽ là: GET /api/courses/:courseId/announcements/
+announcementRouter.get('/', authMiddleware, asyncHandler(announcementController.getAnnouncements))
+
+// POST: Chỉ LECTURER hoặc ADMIN mới được thao tác
+announcementRouter.post(
+    '/', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(announcementController.createAnnouncement)
+)
+
+// DELETE: Xóa thông báo
+// Route thực tế sẽ là: DELETE /api/courses/:courseId/announcements/:annoId
+announcementRouter.delete(
+    '/:annoId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(announcementController.deleteAnnouncement)
+)
+
+export default announcementRouter
 ```
 
 ### src\routes\assignment.route.js
@@ -7129,17 +8343,16 @@ import {
     exportStudents
 } from '@/app/controllers/course-student.controller'
 
-import * as announcementController from '@/app/controllers/announcement.controller'
-import * as materialController from '@/app/controllers/material.controller'
-
 import { authMiddleware } from '@/app/middleware/auth.middleware'
-
 import { authorize } from '@/app/middleware/role.middleware'
-import cloudUpload from '@/app/middleware/upload.middleware'
 import { asyncHandler } from '@/utils/helpers'
 
+// 1. Import các Sub-Routers
 import assignmentRouter from './assignment.route'
+import announcementRouter from './announcement.route' // File mới tạo
+import materialRouter from './material.route'         // File mới tạo
 
+// Multer configuration for Excel upload
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
@@ -7158,11 +8371,16 @@ const upload = multer({
 
 const courseRouter = Router()
 
+// ==========================================
+// ĐIỀU HƯỚNG TỚI CÁC SUB-ROUTES
+// ==========================================
 courseRouter.use('/:courseId/assignments', assignmentRouter)
+courseRouter.use('/:courseId/announcements', announcementRouter) // Gắn sub-route thông báo
+courseRouter.use('/:courseId/materials', materialRouter)         // Gắn sub-route tài liệu
 
-
-
-
+// ==========================================
+// COURSE MANAGEMENT ROUTES
+// ==========================================
 courseRouter.get('/', authMiddleware, asyncHandler(getAllCourses))
 courseRouter.get('/:id', authMiddleware, asyncHandler(getCourseById))
 
@@ -7170,62 +8388,15 @@ courseRouter.post('/', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHand
 courseRouter.put('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(updateCourse))
 courseRouter.delete('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(deleteCourse))
 
-
-
-
+// ==========================================
+// STUDENT MANAGEMENT ROUTES
+// ==========================================
 courseRouter.get('/:courseId/students', authMiddleware, asyncHandler(getCourseStudents))
 courseRouter.get('/:courseId/export-students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(exportStudents))
 courseRouter.post('/:courseId/students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(addStudentToCourse))
 courseRouter.post('/:courseId/import-students', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(importStudents))
 courseRouter.post('/:courseId/import-students-excel', authMiddleware, authorize('LECTURER', 'ADMIN'), upload.single('file'), asyncHandler(importStudentsFromExcel))
 courseRouter.delete('/:courseId/students/:studentId', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(removeStudentFromCourse))
-
-
-
-courseRouter.get('/:courseId/announcements', authMiddleware, asyncHandler(announcementController.getAnnouncements))
-
-
-courseRouter.post(
-    '/:courseId/announcements', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(announcementController.createAnnouncement)
-)
-
-courseRouter.delete(
-    '/:courseId/announcements/:annoId', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(announcementController.deleteAnnouncement)
-)
-
-
-
-
-
-courseRouter.get('/:courseId/materials', authMiddleware, asyncHandler(materialController.getMaterials))
-
-courseRouter.post(
-    '/:courseId/materials', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    cloudUpload.array('attachments', 10), 
-    asyncHandler(materialController.uploadMaterials)
-)
-
-courseRouter.patch(
-    '/:courseId/materials/:materialId', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(materialController.updateMaterial)
-)
-
-courseRouter.delete(
-    '/:courseId/materials/:materialId', 
-    authMiddleware, 
-    authorize('LECTURER', 'ADMIN'), 
-    asyncHandler(materialController.deleteMaterial)
-)
 
 export default courseRouter
 ```
@@ -7240,10 +8411,12 @@ import submissionRoute from './submission.route'
 import testRoute from './test.route'
 import notificationRoute from './notification.route' 
 import userRoute from './user.route'
+import syllabusRoute from './syllabus.route'
 
 export default function routes(app) {
     app.use('/api/auth', authRoute)
     app.use('/api/courses', courseRoute)
+    app.use('/api/courses', syllabusRoute)
     app.use('/api/attendance', attendanceRoute)
     app.use('/api/assignments', assignmentRoute)
     app.use('/api', submissionRoute)
@@ -7261,6 +8434,49 @@ export default function routes(app) {
 }
 
 
+```
+
+### src\routes\material.route.js
+```js
+import { Router } from 'express'
+import materialController from '@/app/controllers/material.controller'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import { authorize } from '@/app/middleware/role.middleware'
+import cloudUpload from '@/app/middleware/upload.middleware'
+import { asyncHandler } from '@/utils/helpers'
+
+// BẮT BUỘC: mergeParams: true
+const materialRouter = Router({ mergeParams: true })
+
+// GET: Ai cũng xem được
+materialRouter.get('/', authMiddleware, asyncHandler(materialController.getMaterials))
+
+// POST: Tải tài liệu lên (Chỉ LECTURER hoặc ADMIN)
+materialRouter.post(
+    '/', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    cloudUpload.array('attachments', 10), 
+    asyncHandler(materialController.uploadMaterials)
+)
+
+// PATCH: Cập nhật tiêu đề
+materialRouter.patch(
+    '/:materialId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(materialController.updateMaterial)
+)
+
+// DELETE: Xóa tài liệu
+materialRouter.delete(
+    '/:materialId', 
+    authMiddleware, 
+    authorize('LECTURER', 'ADMIN'), 
+    asyncHandler(materialController.deleteMaterial)
+)
+
+export default materialRouter
 ```
 
 ### src\routes\notification.route.js
@@ -7303,7 +8519,7 @@ submissionRoute.post(
     '/assignments/:id/submissions',
     authMiddleware,
     authorize('STUDENT'),
-    upload.single('file'),
+    upload.array('files', 10),
     submissionController.createSubmission
 )
 
@@ -7361,6 +8577,13 @@ submissionRoute.post(
     submissionController.replyFeedback
 )
 
+submissionRoute.patch(
+    '/submissions/:id/score',
+    authMiddleware,
+    authorize('LECTURER'),
+    submissionController.adjustScore
+)
+
 submissionRoute.get(
     '/assignments/:id/feedbacks',
     authMiddleware,
@@ -7369,6 +8592,31 @@ submissionRoute.get(
 )
 
 export default submissionRoute
+```
+
+### src\routes\syllabus.route.js
+```js
+import { Router } from 'express'
+import { authMiddleware } from '@/app/middleware/auth.middleware'
+import upload from '@/app/middleware/upload.middleware'
+import * as syllabusController from '../app/controllers/syllabus.controller'
+
+const syllabusRouter = Router()
+
+// GET /api/courses/:courseId/syllabus
+syllabusRouter.get('/:courseId/syllabus', authMiddleware, syllabusController.getSyllabus)
+
+// POST /api/courses/:courseId/syllabus (upload)
+syllabusRouter.post('/:courseId/syllabus', authMiddleware, upload.array('files', 1), syllabusController.uploadSyllabus)
+
+// PATCH /api/courses/:courseId/syllabus (update)
+syllabusRouter.patch('/:courseId/syllabus', authMiddleware, upload.array('files', 1), syllabusController.updateSyllabus)
+
+// DELETE /api/courses/:courseId/syllabus
+syllabusRouter.delete('/:courseId/syllabus', authMiddleware, syllabusController.deleteSyllabus)
+
+export default syllabusRouter
+
 ```
 
 ### src\routes\test.route.js

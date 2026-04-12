@@ -104,15 +104,26 @@ export const createAssignmentService = async (courseId, lecturerId, data) => {
 }
 
 export const getAssignmentsByCourseService = async (courseId, user) => {
+    await checkCourseAccess(courseId, user)
     validateObjectId(courseId, 'ID Khóa học không hợp lệ')
 
     await checkCourseAccess(courseId, user)
+
+    const course = await Course.findById(courseId).select('courseName').lean()
+    if (!course) {
+        abort(404, 'Không tìm thấy khóa học')
+    }
 
     const assignments = await Assignment.find({ courseId })
         .sort({ createdAt: -1 })
         .lean()
 
-    return assignments.map(formatAssignmentStatus)
+    const formattedAssignments = assignments.map(assignment => formatAssignmentStatus(assignment))
+
+    return {
+        courseName: course.courseName, // Thêm trường này
+        assignments: formattedAssignments
+    }
 }
 
 export const getAssignmentByIdService = async (id, user) => {
@@ -125,8 +136,13 @@ export const getAssignmentByIdService = async (id, user) => {
     }
 
     await checkCourseAccess(assignment.courseId, user)
+    const course = await Course.findById(assignment.courseId).select('courseName').lean()
+    const formattedAssignment = formatAssignmentStatus(assignment)
 
-    return formatAssignmentStatus(assignment)
+    return {
+        ...formattedAssignment,
+        courseName: course ? course.courseName : null
+    }
 }
 
 export const updateAssignmentService = async (id, lecturerId, updateData) => {

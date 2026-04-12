@@ -2,7 +2,6 @@ import sourceMapSupport from 'source-map-support'
 import { spawn } from 'child_process'
 import createApp from '.'
 import { mongodb } from './configs'
-import executeScheduledTasks from './tasks'
 import { getInterfaceIp } from './utils/helpers'
 import startAllJobs from './tasks'
 
@@ -41,8 +40,6 @@ async function bootstrap() {
             )
         })
 
-        // Scheduled tasks
-        executeScheduledTasks()
     } catch (error) {
         console.error('❌ Failed to start server:', error)
         process.exit(1)

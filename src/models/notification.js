@@ -16,6 +16,9 @@ const NotificationSchema = new mongoose.Schema(
                 'STUDENT_FEEDBACK',      // GV: sinh viên vừa gửi phản hồi
                 'SUBMISSION_GRADED',     // SV: bài nộp được chấm điểm
                 'FEEDBACK_REPLIED',      // SV: GV đã trả lời phản hồi
+                'ANNOUNCEMENT_NEW',      // SV: thông báo lớp học mới từ GV
+                'MATERIAL_NEW',          // SV: tài liệu mới được upload
+                'SYLLABUS_NEW',          // SV: đề cương mới / cập nhật
             ],
             required: true,
         },

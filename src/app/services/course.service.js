@@ -1,7 +1,6 @@
-
 import mongoose from 'mongoose'
 import Course from '@/models/course'
-import CourseStudent from '@/models/course-student' // 🎯 Bổ sung import
+import CourseStudent from '@/models/course-student' 
 import { abort } from '@/utils/helpers'
 
 const validateObjectId = (id) => {

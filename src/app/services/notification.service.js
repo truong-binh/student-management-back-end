@@ -2,15 +2,14 @@ import Notification from '../../models/notification'
 import CourseStudent from '../../models/course-student'
 import Assignment from '../../models/assignment'
 import Course from '../../models/course'
+import Submission from '../../models/submission'
 import { abort } from '@/utils/helpers'
+import mongoose from 'mongoose'
 
 // ─────────────────────────────────────────────
 // Helper nội bộ
 // ─────────────────────────────────────────────
 
-/**
- * Tạo một thông báo cho nhiều user cùng lúc (bulk insert)
- */
 async function notifyMany(userIds, { type, title, message, metadata = {} }) {
     if (!userIds.length) return
     const docs = userIds.map((userId) => ({
@@ -23,15 +22,18 @@ async function notifyMany(userIds, { type, title, message, metadata = {} }) {
     await Notification.insertMany(docs, { ordered: false })
 }
 
-/**
- * Tạo một thông báo cho một user
- */
 async function notifyOne(userId, { type, title, message, metadata = {} }) {
     await Notification.create({ user: userId, type, title, message, metadata })
 }
 
+// Helper dùng chung: lấy tất cả SV của một lớp
+async function getStudentIdsByCourse(courseId) {
+    const enrollments = await CourseStudent.find({ course: courseId }).lean()
+    return enrollments.map((e) => e.student)
+}
+
 // ─────────────────────────────────────────────
-// Trigger functions — gọi từ các service khác
+// Trigger functions
 // ─────────────────────────────────────────────
 
 /**
@@ -46,19 +48,13 @@ export async function notifyAssignmentNew(assignmentId) {
 
     const courseId = assignment.courseId._id
     const courseName = assignment.courseId.courseName
-
-    // Lấy danh sách sinh viên đang học lớp này
-    const enrollments = await CourseStudent.find({ course: courseId }).lean()
-    const studentIds = enrollments.map((e) => e.student)
+    const studentIds = await getStudentIdsByCourse(courseId)
 
     await notifyMany(studentIds, {
         type: 'ASSIGNMENT_NEW',
         title: `📚 Bài tập mới: ${assignment.title}`,
         message: `Lớp ${courseName} vừa có bài tập mới. Hạn nộp: ${formatDate(assignment.dueDate)}.`,
-        metadata: {
-            courseId,
-            assignmentId: assignment._id,
-        },
+        metadata: { courseId, assignmentId: assignment._id },
     })
 }
 
@@ -67,8 +63,6 @@ export async function notifyAssignmentNew(assignmentId) {
  * Gọi từ: tasks/index.js (cron job)
  */
 export async function notifyAssignmentDeadline(assignmentId) {
-    const Submission = (await import('../../models/submission')).default
-
     const assignment = await Assignment.findById(assignmentId)
         .populate('courseId', 'courseName')
         .lean()
@@ -77,28 +71,20 @@ export async function notifyAssignmentDeadline(assignmentId) {
     const courseId = assignment.courseId._id
     const courseName = assignment.courseId.courseName
 
-    // Lấy SV trong lớp
-    const enrollments = await CourseStudent.find({ course: courseId }).lean()
-    const allStudentIds = enrollments.map((e) => e.student.toString())
+    const allStudentIds = (await getStudentIdsByCourse(courseId)).map((id) => id.toString())
 
-    // Lọc ra những SV đã nộp rồi
     const submitted = await Submission.find({
         assignment: assignmentId,
         status: { $in: ['SUBMITTED', 'LATE', 'GRADED'] },
     }).lean()
     const submittedIds = new Set(submitted.map((s) => s.student.toString()))
-
-    // Chỉ nhắc những SV chưa nộp
     const pendingIds = allStudentIds.filter((id) => !submittedIds.has(id))
 
     await notifyMany(pendingIds, {
         type: 'ASSIGNMENT_DEADLINE',
         title: `⏰ Sắp hết hạn: ${assignment.title}`,
         message: `Bài tập lớp ${courseName} sẽ hết hạn vào ${formatDate(assignment.dueDate)}. Hãy nộp sớm!`,
-        metadata: {
-            courseId,
-            assignmentId: assignment._id,
-        },
+        metadata: { courseId, assignmentId: assignment._id },
     })
 }
 
@@ -112,13 +98,10 @@ export async function notifyStudentFeedback({ submissionId, studentName, assignm
         .lean()
     if (!assignment) return
 
-    const lecturerId = assignment.courseId.lecturerId
-    const courseName = assignment.courseId.courseName
-
-    await notifyOne(lecturerId, {
+    await notifyOne(assignment.courseId.lecturerId, {
         type: 'STUDENT_FEEDBACK',
         title: '💬 Sinh viên gửi phản hồi',
-        message: `${studentName} vừa gửi phản hồi về bài "${assignment.title}" - ${courseName}.`,
+        message: `${studentName} vừa gửi phản hồi về bài "${assignment.title}" - ${assignment.courseId.courseName}.`,
         metadata: {
             courseId: assignment.courseId._id,
             assignmentId: assignment._id,
@@ -129,7 +112,7 @@ export async function notifyStudentFeedback({ submissionId, studentName, assignm
 
 /**
  * [GV chấm bài xong] → thông báo SV
- * Gọi từ: submission.service (gradeSubmission)
+ * Gọi từ: submission.service (gradeSubmissionAI)
  */
 export async function notifySubmissionGraded({ submissionId, studentId, assignmentId, score }) {
     const assignment = await Assignment.findById(assignmentId)
@@ -171,14 +154,73 @@ export async function notifyFeedbackReplied({ submissionId, studentId, assignmen
     })
 }
 
+/**
+ * [GV đăng thông báo lớp] → thông báo tất cả SV trong lớp
+ * Gọi từ: announcement.controller (createAnnouncement)
+ */
+export async function notifyAnnouncementNew({ courseId, content }) {
+    const course = await Course.findById(courseId).lean()
+    if (!course) return
+
+    const studentIds = await getStudentIdsByCourse(courseId)
+
+    // Cắt ngắn content nếu quá dài để hiển thị trong thông báo
+    const preview = content.length > 80 ? content.slice(0, 80) + '...' : content
+
+    await notifyMany(studentIds, {
+        type: 'ANNOUNCEMENT_NEW',
+        title: `📢 Thông báo lớp: ${course.courseName}`,
+        message: preview,
+        metadata: { courseId: course._id },
+    })
+}
+
+/**
+ * [GV upload tài liệu mới] → thông báo tất cả SV trong lớp
+ * Gọi từ: material.controller (uploadMaterials)
+ */
+export async function notifyMaterialNew({ courseId, titles }) {
+    const course = await Course.findById(courseId).lean()
+    if (!course) return
+
+    const studentIds = await getStudentIdsByCourse(courseId)
+
+    const titleText = titles.length === 1
+        ? `"${titles[0]}"`
+        : `${titles.length} tài liệu mới`
+
+    await notifyMany(studentIds, {
+        type: 'MATERIAL_NEW',
+        title: `📎 Tài liệu mới: ${course.courseName}`,
+        message: `Giảng viên vừa upload ${titleText} vào lớp ${course.courseName}.`,
+        metadata: { courseId: course._id },
+    })
+}
+
+/**
+ * [GV upload/cập nhật đề cương] → thông báo tất cả SV trong lớp
+ * Gọi từ: syllabus.controller (uploadSyllabus, updateSyllabus)
+ */
+export async function notifySyllabusNew({ courseId, isUpdate = false }) {
+    const course = await Course.findById(courseId).lean()
+    if (!course) return
+
+    const studentIds = await getStudentIdsByCourse(courseId)
+
+    await notifyMany(studentIds, {
+        type: 'SYLLABUS_NEW',
+        title: `📖 Đề cương lớp: ${course.courseName}`,
+        message: isUpdate
+            ? `Đề cương lớp ${course.courseName} vừa được cập nhật.`
+            : `Đề cương lớp ${course.courseName} vừa được đăng tải.`,
+        metadata: { courseId: course._id },
+    })
+}
+
 // ─────────────────────────────────────────────
 // CRUD cho controller
 // ─────────────────────────────────────────────
 
-/**
- * Lấy danh sách thông báo của user đang đăng nhập
- * Có phân trang và filter theo type/isRead
- */
 export async function getNotificationsService(userId, query = {}) {
     const { page = 1, limit = 20, type, isRead } = query
 
@@ -210,28 +252,19 @@ export async function getNotificationsService(userId, query = {}) {
     }
 }
 
-/**
- * Đánh dấu một thông báo là đã đọc
- */
 export async function markAsReadService(notificationId, userId) {
-    const notification = await Notification.findOne({
-        _id: notificationId,
-        user: userId,
-    })
-
-    if (!notification) {
-        abort(404, 'Không tìm thấy thông báo')
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
     }
+
+    const notification = await Notification.findOne({ _id: notificationId, user: userId })
+    if (!notification) abort(404, 'Không tìm thấy thông báo')
 
     notification.isRead = true
     await notification.save()
-
     return notification
 }
 
-/**
- * Đánh dấu TẤT CẢ thông báo của user là đã đọc
- */
 export async function markAllAsReadService(userId) {
     const result = await Notification.updateMany(
         { user: userId, isRead: false },
@@ -240,19 +273,14 @@ export async function markAllAsReadService(userId) {
     return { modifiedCount: result.modifiedCount }
 }
 
-/**
- * Xóa một thông báo (chỉ owner mới xóa được)
- */
 export async function deleteNotificationService(notificationId, userId) {
-    const notification = await Notification.findOneAndDelete({
-        _id: notificationId,
-        user: userId,
-    })
-
-    if (!notification) {
-        abort(404, 'Không tìm thấy thông báo hoặc bạn không có quyền xóa')
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+        abort(400, 'ID không hợp lệ')
     }
 
+    const notification = await Notification.findOneAndDelete({ _id: notificationId, user: userId })
+
+    if (!notification) abort(404, 'Không tìm thấy thông báo hoặc bạn không có quyền xóa')
     return { deleted: true }
 }
 
