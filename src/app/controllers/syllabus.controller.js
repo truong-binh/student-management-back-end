@@ -2,22 +2,22 @@ import { syllabusService } from '../services/syllabus.service.js'
 import Course from '@/models/course'
 import User from '@/models/user'
 
-// [GET] /:courseId/syllabus
+// [GET] /:courseId/syllabus - Xem đề cương
 export const getSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
         const userId = req.user?.id
         
-        // Service checks if user is enrolled
+        // Service kiểm tra xem user có được phép xem hay không
         const syllabus = await syllabusService.getSyllabusByCourseId(courseId, userId)
-        // Return empty object if not found (not 404)
+        // Trả về object rỗng nếu không có đề cương (không trả 404)
         res.status(200).json({ success: true, data: syllabus || {} })
     } catch (error) {
         next(error)
     }
 }
 
-// [POST] /:courseId/syllabus (upload)
+// [POST] /:courseId/syllabus - Tải lên đề cương
 export const uploadSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
@@ -25,7 +25,7 @@ export const uploadSyllabus = async (req, res, next) => {
         const file = req.files?.[0]
 
         if (!file) {
-            return res.status(400).json({ success: false, message: 'No file provided' })
+            return res.status(400).json({ success: false, message: 'Vui lòng chọn file để tải lên' })
         }
 
         const syllabusData = {
@@ -34,7 +34,7 @@ export const uploadSyllabus = async (req, res, next) => {
             publicId: file.filename,
         }
 
-        // Service handles permission check
+        // Service kiểm tra quyền của giảng viên
         const syllabus = await syllabusService.createSyllabus(courseId, userId, syllabusData)
         res.status(201).json({ success: true, data: syllabus })
     } catch (error) {
@@ -42,7 +42,7 @@ export const uploadSyllabus = async (req, res, next) => {
     }
 }
 
-// [PATCH] /:courseId/syllabus (update)
+// [PATCH] /:courseId/syllabus - Cập nhật đề cương
 export const updateSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
@@ -56,7 +56,7 @@ export const updateSyllabus = async (req, res, next) => {
             updateData.publicId = file.filename
         }
 
-        // Service handles permission check
+        // Service kiểm tra quyền của giảng viên
         const syllabus = await syllabusService.updateSyllabus(courseId, userId, updateData)
         res.status(200).json({ success: true, data: syllabus })
     } catch (error) {
@@ -64,15 +64,15 @@ export const updateSyllabus = async (req, res, next) => {
     }
 }
 
-// [DELETE] /:courseId/syllabus
+// [DELETE] /:courseId/syllabus - Xóa đề cương
 export const deleteSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
         const userId = req.user?.id
 
-        // Service handles permission check
+        // Service kiểm tra quyền của giảng viên
         await syllabusService.deleteSyllabus(courseId, userId)
-        res.status(200).json({ success: true, message: 'Syllabus deleted' })
+        res.status(200).json({ success: true, message: 'Đã xóa đề cương thành công' })
     } catch (error) {
         next(error)
     }
