@@ -1,7 +1,14 @@
 const mongoose = require('mongoose')
 
 const UserSchema = new mongoose.Schema({
-    userCode: { type: String, unique: true, required: true },
+    userCode: {
+        type: String,
+        unique: true,
+        required: true,
+        uppercase: true,
+        trim: true,
+        match: [/^B\d{2}[A-Z]{4}\d{3}$/, 'Mã sinh viên không đúng định dạng']
+    },
     email: { type: String, unique: true, required: true },
     password: { type: String, required: true },
     userCodeYear: { type: String },

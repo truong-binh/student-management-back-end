@@ -36,6 +36,7 @@ const STATUS_MAP = {
     'CP':   'EXCUSED',
     'KP':  'ABSENT',
     'MS':  'LATE',
+    // 'CDD': 'ABSENT', và xóa statusStr === 'CDD' khỏi điều kiện skip nếu muốn mã này = mã KP
 }
 
 // ─── HELPERS ────────────────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ export const importAttendanceService = async (courseId, lecturerId, buffer) => {
     const report = { total: 0, created: 0, updated: 0, errors: [] }
 
     for (const row of studentRows) {
-        const userCode = String(row[1] || '').trim()
+        const userCode = String(row[1] || '').trim().toUpperCase()
         if (!userCode) continue
 
         const studentId = userCodeToStudentId[userCode]
