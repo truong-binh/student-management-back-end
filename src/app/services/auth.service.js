@@ -41,7 +41,8 @@ function parseEmailPTIT(email) {
 // Ví dụ: B23DCCC029 → year='23', number='029'
 function parseUserCode(userCode) {
     // B23DCCC029 → B + 23 + D + CCC + 029
-    const match = userCode.match(/^B(\d{2})D[A-Z]+(\d{3})$/i)
+    const normalized = userCode.trim().toUpperCase()
+    const match = normalized.match(/^B(\d{2})[A-Z]{4}(\d{3})$/)
     if (!match) return null
 
     return {
@@ -56,12 +57,15 @@ function parseUserCode(userCode) {
  * ===============================
  */
 export const registerService = async (data) => {
-    const { userCode, userCodeYear, email, password, fullName, className, birthDate } = data
+    const { userCode: rawUserCode, userCodeYear, email, password, fullName, className, birthDate } = data
 
     // 1. Kiểm tra trường bắt buộc
-    if (!userCode || !userCodeYear || !email || !password || !fullName) {
+    if (!rawUserCode || !userCodeYear || !email || !password || !fullName) {
         abort(400, 'Thiếu thông tin đăng ký')
     }
+
+    // Normalize mã sinh viên sớm — tất cả logic phía dưới dùng biến này
+    const userCode = rawUserCode.trim().toUpperCase()
 
     // 2. Validate mật khẩu tối thiểu 6 ký tự
     if (password.length < 6) {
@@ -85,6 +89,10 @@ export const registerService = async (data) => {
         abort(400, 'Định dạng mã sinh viên không hợp lệ. Ví dụ: B23DCCC001')
     }
 
+    if (String(userCodeParsed.year) !== String(userCodeYear).slice(-2)) {
+        abort(400, 'userCodeYear không khớp với mã sinh viên')
+    }
+
     // Khóa (năm) và số thứ tự phải khớp giữa email và mã sinh viên
     if (emailParsed.year !== userCodeParsed.year) {
         abort(400, `Khóa trong email (B${emailParsed.year}) không khớp với mã sinh viên (B${userCodeParsed.year})`)
@@ -98,7 +106,6 @@ export const registerService = async (data) => {
     const existingEmail = await User.findOne({ email })
     if (existingEmail) {
         if (!existingEmail.emailVerified) {
-            // Chưa xác thực → xóa luôn, cho đăng ký lại (kể cả token còn hạn)
             await User.deleteOne({ _id: existingEmail._id })
         } else {
             abort(409, 'Email đã tồn tại')
@@ -119,7 +126,7 @@ export const registerService = async (data) => {
     const verificationToken = crypto.randomBytes(32).toString('hex')
 
     await User.create({
-        userCode,
+        userCode,         // đã normalize
         userCodeYear,
         email,
         password: hashedPassword,
