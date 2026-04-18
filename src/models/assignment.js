@@ -27,7 +27,7 @@ const AssignmentSchema = new mongoose.Schema({
         type: Number, 
         default: 10,
         min: [0, 'Điểm không được âm'],
-        max: [100, 'Điểm tối đa là 100']
+        max: [10, 'Điểm tối đa là 10']
     }
 }, { 
     timestamps: true,

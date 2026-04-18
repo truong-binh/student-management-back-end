@@ -19,6 +19,7 @@ const NotificationSchema = new mongoose.Schema(
                 'ANNOUNCEMENT_NEW',      // SV: thông báo lớp học mới từ GV
                 'MATERIAL_NEW',          // SV: tài liệu mới được upload
                 'SYLLABUS_NEW',          // SV: đề cương mới / cập nhật
+                'GRADE_UPDATED'          //Thông báo điểm được cập nhật/chấm lại
             ],
             required: true,
         },

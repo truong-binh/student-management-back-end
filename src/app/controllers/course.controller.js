@@ -4,6 +4,7 @@ import {
     getAllCoursesService,
     getCourseByIdService,
     updateCourseService,
+    updateGradeConfigService,
     deleteCourseService
 } from '../services/course.service'
 
@@ -68,6 +69,24 @@ export const updateCourse = async (req, res) => {
         message: 'Cập nhật khóa học thành công',
         data: result
     })
+}
+
+export const updateGradeConfig = async (req, res, next) => {
+    try {
+        const { courseId } = req.params
+        const { gradeComponents } = req.body
+        const lecturerId = req.user.id || req.user._id
+
+        const result = await updateGradeConfigService(courseId, lecturerId, gradeComponents)
+
+        res.status(200).json({
+            success: true,
+            message: 'Cập nhật cấu trúc điểm thành công',
+            data: result.gradeComponents
+        })
+    } catch (error) {
+        next(error)
+    }
 }
 
 export const deleteCourse = async (req, res) => {

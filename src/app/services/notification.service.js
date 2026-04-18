@@ -217,6 +217,24 @@ export async function notifySyllabusNew({ courseId, isUpdate = false }) {
     })
 }
 
+/**
+ * 🛡️ MỚI THÊM: [GV chấm lại điểm thành phần / cuối kỳ] → thông báo cho SV
+ * Gọi từ: grade.service (inputComponentGrade, inputFinalGrade)
+ */
+export async function notifyGradeUpdated({ studentId, courseId, componentName, oldScore, newScore }) {
+    if (oldScore !== null && oldScore !== newScore) {
+        const course = await Course.findById(courseId).lean()
+        const courseName = course ? course.courseName : 'Khóa học'
+
+        await notifyOne(studentId, {
+            type: 'GRADE_UPDATED',
+            title: '🔄 Điểm số được cập nhật',
+            message: `Điểm [${componentName}] môn ${courseName} của bạn đã được cập nhật từ ${oldScore} thành ${newScore}.`,
+            metadata: { courseId }
+        })
+    }
+}
+
 // ─────────────────────────────────────────────
 // CRUD cho controller
 // ─────────────────────────────────────────────

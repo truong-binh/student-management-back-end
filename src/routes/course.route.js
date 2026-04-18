@@ -5,7 +5,8 @@ import {
     getAllCourses,
     getCourseById,
     updateCourse,
-    deleteCourse
+    deleteCourse,
+    updateGradeConfig // 👈 THÊM HÀM NÀY VÀO IMPORT
 } from '@/app/controllers/course.controller'
 
 import {
@@ -25,6 +26,7 @@ import { asyncHandler } from '@/utils/helpers'
 import assignmentRouter from './assignment.route'
 import announcementRouter from './announcement.route' // File mới tạo
 import materialRouter from './material.route'         // File mới tạo
+import gradeRouter from './grade.route.js'
 
 // Multer configuration for Excel upload
 const upload = multer({
@@ -51,6 +53,7 @@ const courseRouter = Router()
 courseRouter.use('/:courseId/assignments', assignmentRouter)
 courseRouter.use('/:courseId/announcements', announcementRouter) // Gắn sub-route thông báo
 courseRouter.use('/:courseId/materials', materialRouter)         // Gắn sub-route tài liệu
+courseRouter.use('/:courseId/grades', gradeRouter)               // Gắn sub-route điểm số
 
 // ==========================================
 // COURSE MANAGEMENT ROUTES
@@ -61,6 +64,14 @@ courseRouter.get('/:id', authMiddleware, asyncHandler(getCourseById))
 courseRouter.post('/', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(createCourse))
 courseRouter.put('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(updateCourse))
 courseRouter.delete('/:id', authMiddleware, authorize('LECTURER', 'ADMIN'), asyncHandler(deleteCourse))
+
+// 🛡️ API Cập nhật cấu trúc điểm (Tách riêng để an toàn)
+courseRouter.patch(
+    '/:courseId/grade-config',
+    authMiddleware,
+    authorize('LECTURER'), // Giới hạn chỉ LECTURER
+    asyncHandler(updateGradeConfig) // 👈 Gọi trực tiếp hàm đã import
+)
 
 // ==========================================
 // STUDENT MANAGEMENT ROUTES

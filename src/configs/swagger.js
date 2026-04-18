@@ -51,7 +51,8 @@ const swaggerSpec = {
         { name: 'Attendance', description: 'Attendance APIs' },
         { name: 'Assignment', description: 'Assignment APIs' },
         { name: 'Submission', description: 'Submission APIs' },
-        { name: 'Notification', description: 'Notification APIs' }, 
+        { name: 'Notification', description: 'Notification APIs' },
+        { name: 'Grades', description: 'Grade & Scoring management' },
         { name: 'Test', description: 'Testing APIs' },
     ],
 
@@ -583,8 +584,8 @@ const swaggerSpec = {
             },
             post: {
                 tags: ['Course'],
-                summary: 'Tạo khóa học mới',
-                description: 'Chỉ LECTURER mới được phép tạo. Thông tin giảng viên sẽ tự động lấy từ Token.',
+                summary: 'Tạo khóa học mới & Cấu trúc điểm',
+                description: 'Chỉ LECTURER mới được phép tạo. Tổng hệ số điểm phải bằng 100%. Bắt buộc có ATTENDANCE và FINAL_EXAM.',
                 security: [{ BearerAuth: [] }],
                 requestBody: {
                     required: true,
@@ -592,20 +593,67 @@ const swaggerSpec = {
                         'application/json': {
                             schema: {
                                 type: 'object',
-                                required: ['courseCode', 'courseName'],
+                                required: ['courseCode', 'courseName', 'semester', 'gradeComponents'],
                                 properties: {
-                                    courseCode: { type: 'string', example: 'INT1332' },
+                                    courseCode: { type: 'string', example: 'INT1339' },
                                     courseName: { type: 'string', example: 'Lập trình Web' },
                                     semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
                                     credits: { type: 'number', example: 3 },
-                                    description: { type: 'string', example: 'Môn học này cung cấp kiến thức nền tảng về HTML, CSS, JavaScript và cách xây dựng ứng dụng web cơ bản'}
+                                    description: { type: 'string', example: 'Khóa học lập trình NodeJS cơ bản' },
+                                    gradeComponents: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                name: { type: 'string' },
+                                                weight: { type: 'number' },
+                                                type: { type: 'string', enum: ['ATTENDANCE', 'ASSIGNMENT', 'MIDTERM', 'FINAL_EXAM', 'OTHER'] },
+                                                isMandatory: { type: 'boolean' }
+                                            }
+                                        }
+                                    }
                                 }
+                            },
+                            // JSON mẫu chuẩn đã chốt với bạn
+                            example: {
+                                courseCode: 'INT1339',
+                                courseName: 'Lập trình Web',
+                                semester: 'Học kỳ 1 - 2026',
+                                credits: 3,
+                                description: 'Khóa học lập trình NodeJS cơ bản',
+                                gradeComponents: [
+                                    {
+                                        name: 'Điểm danh (Bắt buộc)',
+                                        type: 'ATTENDANCE',
+                                        weight: 10,
+                                        isMandatory: true
+                                    },
+                                    {
+                                        name: 'Bài tập (Tùy chọn)',
+                                        type: 'ASSIGNMENT',
+                                        weight: 20,
+                                        isMandatory: false  //Đổi thành true nếu muốn bổ sung điểm thành phần 
+                                    },
+                                    {
+                                        name: 'Giữa kỳ (Tùy chọn)',
+                                        type: 'MIDTERM',
+                                        weight: 20,
+                                        isMandatory: false  //Đổi thành true nếu muốn bổ sung điểm thành phần 
+                                    },
+                                    {
+                                        name: 'Cuối kỳ (Bắt buộc)',
+                                        type: 'FINAL_EXAM',
+                                        weight: 50,
+                                        isMandatory: true
+                                    }
+                                ]
                             }
                         }
                     }
                 },
                 responses: {
                     201: { description: 'Tạo khóa học thành công' },
+                    400: { description: 'Lỗi validate tổng phần trăm điểm' },
                     401: { $ref: '#/components/responses/UnauthorizedError' },
                     403: { $ref: '#/components/responses/ForbiddenError' }
                 }
@@ -619,13 +667,7 @@ const swaggerSpec = {
                 description: 'Lấy thông tin của một khóa học dựa vào ID.',
                 security: [{ BearerAuth: [] }],
                 parameters: [
-                    {
-                        name: 'id',
-                        in: 'path',
-                        required: true,
-                        schema: { type: 'string' },
-                        description: 'ID của khóa học (MongoDB ObjectId)'
-                    }
+                    { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
                 ],
                 responses: {
                     200: { description: 'Thành công' },
@@ -636,15 +678,10 @@ const swaggerSpec = {
             put: {
                 tags: ['Course'],
                 summary: 'Cập nhật khóa học',
-                description: 'Chỉ LECTURER mới được phép cập nhật thông tin.',
+                description: 'Cập nhật thông tin cơ bản. (Lưu ý: Để sửa cấu trúc điểm, vui lòng gọi API /grade-config).',
                 security: [{ BearerAuth: [] }],
                 parameters: [
-                    {
-                        name: 'id',
-                        in: 'path',
-                        required: true,
-                        schema: { type: 'string' }
-                    }
+                    { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
                 ],
                 requestBody: {
                     required: true,
@@ -657,7 +694,6 @@ const swaggerSpec = {
                                     semester: { type: 'string', example: 'Học kỳ 2 - 2026' },
                                     credits: { type: 'number', example: 4 },
                                     description: { type: 'string', example: 'Nhập mô tả về môn học này'}
-                                
                                 }
                             }
                         }
@@ -676,12 +712,7 @@ const swaggerSpec = {
                 description: 'Xóa vĩnh viễn khóa học. Chỉ LECTURER được thao tác.',
                 security: [{ BearerAuth: [] }],
                 parameters: [
-                    {
-                        name: 'id',
-                        in: 'path',
-                        required: true,
-                        schema: { type: 'string' }
-                    }
+                    { name: 'id', in: 'path', required: true, schema: { type: 'string' } }
                 ],
                 responses: {
                     200: { description: 'Xóa thành công' },
@@ -692,6 +723,155 @@ const swaggerSpec = {
             }
         },
 
+        // ==========================================
+        // GRADE MANAGEMENT (TÍCH HỢP VÀO COURSE)
+        // ==========================================
+        // ==========================================
+        // 2. CẬP NHẬT CẤU TRÚC ĐIỂM (API Tách rời)
+        // ==========================================
+        '/api/courses/{courseId}/grade-config': {
+            patch: {
+                tags: ['Course'],
+                summary: 'Cập nhật lại % Điểm của Khóa học (Giảng viên)',
+                description: `
+API chuyên biệt để Giảng viên kéo thả, cập nhật lại cấu trúc điểm của lớp.
+**Chốt chặn:** Hệ thống sẽ báo lỗi 400 và chặn lại nếu lớp học **đã có sinh viên được nhập điểm**.
+                `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                properties: {
+                                    gradeComponents: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                name: { type: 'string' },
+                                                weight: { type: 'number' },
+                                                type: { type: 'string' },
+                                                isMandatory: { type: 'boolean' }
+                                            }
+                                        }
+                                    }
+                                },
+                                required: ['gradeComponents']
+                            },
+                            example: {
+                                gradeComponents: [
+                                    {
+                                        name: 'Điểm danh (Bắt buộc)',
+                                        type: 'ATTENDANCE',
+                                        weight: 10,
+                                        isMandatory: true
+                                    },
+                                    {
+                                        name: 'Bài tập (Tùy chọn)',
+                                        type: 'ASSIGNMENT',
+                                        weight: 20,
+                                        isMandatory: false  // Đổi thành true nếu muốn bổ sung điểm thành phần 
+                                    },
+                                    {
+                                        name: 'Giữa kỳ (Tùy chọn)',
+                                        type: 'MIDTERM',
+                                        weight: 20,
+                                        isMandatory: false  // Đổi thành true nếu muốn bổ sung điểm thành phần 
+                                    },
+                                    {
+                                        name: 'Cuối kỳ (Bắt buộc)',
+                                        type: 'FINAL_EXAM',
+                                        weight: 50,
+                                        isMandatory: true
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật % điểm thành công' },
+                    400: { description: 'Lỗi: Lớp đã có người được nhập điểm, không thể sửa %' },
+                    403: { $ref: '#/components/responses/ForbiddenError' }
+                }
+            }
+        },
+
+        '/api/courses/{courseId}/grades/students/{studentId}/components/{componentId}': {
+            patch: {
+                tags: ['Course'],
+                summary: 'Nhập/Sửa điểm thành phần (Giảng viên)',
+                description: 'Cập nhật điểm thành phần. Bắn thông báo nếu có sửa đổi. Khóa (403) nếu đã chốt Cuối kỳ.',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } },
+                    { name: 'studentId', in: 'path', required: true, schema: { type: 'string' } },
+                    { name: 'componentId', in: 'path', required: true, schema: { type: 'string' } }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['score'],
+                                properties: { score: { type: 'number', minimum: 0, maximum: 10, example: 8.5 } }
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: { description: 'Cập nhật điểm thành phần thành công' },
+                    403: { description: 'Điểm bị đóng băng hoặc bị khóa xuất' }
+                }
+            }
+        },
+
+        '/api/courses/{courseId}/grades/students/{studentId}/final': {
+            patch: {
+                tags: ['Course'],
+                summary: 'Nhập điểm Cuối kỳ & Đóng băng thành phần (Giảng viên)',
+                description: 'Cập nhật điểm Cuối kỳ. Khi nhập thành công, các điểm thành phần bị khóa cứng (isLocked = true).',
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } },
+                    { name: 'studentId', in: 'path', required: true, schema: { type: 'string' } }
+                ],
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['score'],
+                                properties: { score: { type: 'number', minimum: 0, maximum: 10, example: 7.0 } }
+                            }
+                        }
+                    }
+                },
+                responses: { 200: { description: 'Đã khóa điểm thành phần' } }
+            },
+            get: {
+                tags: ['Course'],
+                summary: 'Xem điểm Tổng kết tự động (Giảng viên/Sinh viên)',
+                description: `
+Tính điểm on-the-fly dựa trên cấu trúc của lớp.
+- Sinh viên chỉ xem được điểm của bản thân.
+- Tự động phạt thi (Cuối kỳ = 0) nếu điểm danh < 7.
+                `,
+                security: [{ BearerAuth: [] }],
+                parameters: [
+                    { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } },
+                    { name: 'studentId', in: 'path', required: true, schema: { type: 'string' } }
+                ],
+                responses: { 200: { description: 'Lấy điểm tổng kết thành công' } }
+            }
+        },
         // ==========================================
         // STUDENT MANAGEMENT APIs
         // ==========================================
@@ -2481,7 +2661,7 @@ Trả về toàn bộ lịch sử điểm danh của sinh viên đang đăng nh�
                     404: { $ref: '#/components/responses/NotFoundError' }
                 }
             }
-        },
+        },  
     },
 }
 

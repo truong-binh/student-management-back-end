@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import Course from '@/models/course'
 import CourseStudent from '@/models/course-student' 
+import StudentGrade from '@/models/student-grade' // 🛡️ MỚI THÊM: Import bảng điểm để check khóa
 import { abort } from '@/utils/helpers'
 
 const validateObjectId = (id) => {
@@ -39,8 +40,26 @@ const checkCourseAccessAndOwnership = async (courseId, user, action = 'view') =>
     return course
 }
 
+// 🛡️ MỚI THÊM: Helper kiểm tra cấu trúc điểm (Dùng chung cho cả Create và Update)
+export const validateGradeComponents = (components) => {
+    if (!components || !Array.isArray(components) || components.length === 0) {
+        abort(400, 'Khóa học phải có cấu trúc điểm (gradeComponents)')
+    }
+    const totalWeight = components.reduce((sum, comp) => sum + Number(comp.weight), 0)
+    if (totalWeight !== 100) {
+        abort(400, `Tổng hệ số điểm phải bằng 100%. Hiện tại đang là ${totalWeight}%`)
+    }
+    
+    const hasAttendance = components.some(c => c.type === 'ATTENDANCE')
+    const hasFinal = components.some(c => c.type === 'FINAL_EXAM')
+    if (!hasAttendance || !hasFinal) {
+        abort(400, 'Cấu trúc điểm bắt buộc phải có Điểm danh và Điểm cuối kỳ')
+    }
+}
+
 export const createCourseService = async (data) => {
-    const { courseCode, courseName, semester, credits, description, lecturerId } = data
+    // 🛡️ MỚI THÊM: Nhận thêm gradeComponents từ payload
+    const { courseCode, courseName, semester, credits, description, lecturerId, gradeComponents } = data
 
     if (!courseCode || !courseName || !semester) {
         abort(400, 'Mã khóa học, tên khóa học và học kỳ là bắt buộc')
@@ -60,6 +79,9 @@ export const createCourseService = async (data) => {
         abort(400, 'Số tín chỉ phải là một số hợp lệ từ 1 đến 10')
     }
 
+    // 🛡️ MỚI THÊM: Kiểm tra tính hợp lệ của cấu trúc điểm ngay lúc tạo
+    validateGradeComponents(gradeComponents)
+
     const normalizedCode = courseCode.trim().toUpperCase()
     const existingCourse = await Course.findOne({ courseCode: normalizedCode }).lean()
     
@@ -73,7 +95,8 @@ export const createCourseService = async (data) => {
         semester: semester.trim(),
         credits: parsedCredits,
         description: description?.trim(),
-        lecturerId
+        lecturerId,
+        gradeComponents // 🛡️ MỚI THÊM: Lưu luôn cấu trúc điểm
     })
 
     return course
@@ -190,6 +213,33 @@ export const updateCourseService = async (id, updateData, user) => {
     }
 
     return updatedCourse
+}
+
+// 🛡️ MỚI THÊM: Service chuyên biệt để cập nhật Cấu trúc điểm (Luồng riêng)
+export const updateGradeConfigService = async (courseId, lecturerId, components) => {
+    validateObjectId(courseId)
+
+    const course = await Course.findById(courseId)
+    if (!course) abort(404, 'Không tìm thấy khóa học')
+
+    if (course.lecturerId.toString() !== lecturerId.toString()) {
+        abort(403, 'Chỉ giảng viên chủ lớp mới được sửa cấu trúc điểm')
+    }
+
+    validateGradeComponents(components)
+
+    // Kiểm tra xem đã có ai có điểm chưa
+    const existingGrades = await StudentGrade.findOne({ 
+        course: courseId, 
+        $or: [{ 'componentScores.score': { $ne: null } }, { finalExamScore: { $ne: null } }] 
+    })
+    if (existingGrades) {
+        abort(400, 'Không thể sửa phần trăm điểm vì lớp đã có sinh viên được nhập điểm.')
+    }
+
+    course.gradeComponents = components
+    await course.save()
+    return course
 }
 
 export const deleteCourseService = async (id, user) => {
