@@ -12,7 +12,6 @@ export const inputComponentGrade = async (courseId, studentId, componentId, scor
         studentGrade = new StudentGrade({ course: courseId, student: studentId, componentScores: [] })
     }
 
-    // Vẫn giữ chốt chặn này để phối hợp với tính năng Export của bạn cùng nhóm
     if (studentGrade.isExported) abort(403, 'Điểm của lớp này đã được xuất và khóa vĩnh viễn.')
     if (studentGrade.isLocked) abort(403, 'Không thể sửa điểm thành phần vì sinh viên này đã có điểm Cuối kỳ.')
 
@@ -26,16 +25,30 @@ export const inputComponentGrade = async (courseId, studentId, componentId, scor
         studentGrade.componentScores.push({ componentId, score })
     }
 
+    studentGrade.markModified('componentScores')
+
+    // Lấy thông tin Course để dùng cho cả Thông báo và Map Tên hiển thị
+    const course = await Course.findById(courseId).select('gradeComponents')
+
     if (oldScore !== null && oldScore !== score) {
-        const course = await Course.findById(courseId).select('gradeComponents')
         const comp = course?.gradeComponents.find(c => c._id.toString() === componentId.toString())
         const componentName = comp ? comp.name : 'Thành phần'
-        
         notifyGradeUpdated({ studentId, courseId, componentName, oldScore, newScore: score })
     }
 
     await studentGrade.save()
-    return studentGrade
+
+    // 💡 NÂNG CẤP: Ghép thêm 'name' vào response trả về cho Frontend dễ đọc
+    const resultObj = studentGrade.toObject()
+    resultObj.componentScores = resultObj.componentScores.map(scoreItem => {
+        const comp = course?.gradeComponents.find(c => c._id.toString() === scoreItem.componentId.toString())
+        return {
+            ...scoreItem,
+            name: comp ? comp.name : 'Không xác định' // Gắn tên vào đây
+        }
+    })
+
+    return resultObj
 }
 
 export const inputFinalGrade = async (courseId, studentId, score) => {
@@ -52,7 +65,20 @@ export const inputFinalGrade = async (courseId, studentId, score) => {
     studentGrade.isLocked = true 
     
     await studentGrade.save()
-    return studentGrade
+
+    // 💡 ĐỒNG BỘ: Ghép thêm 'name' vào response trả về giống API nhập điểm thành phần
+    const course = await Course.findById(courseId).select('gradeComponents')
+    const resultObj = studentGrade.toObject()
+    
+    resultObj.componentScores = resultObj.componentScores.map(scoreItem => {
+        const comp = course?.gradeComponents.find(c => c._id.toString() === scoreItem.componentId.toString())
+        return {
+            ...scoreItem,
+            name: comp ? comp.name : 'Không xác định'
+        }
+    })
+
+    return resultObj
 }
 
 export const calculateStudentFinalGrade = async (courseId, studentId) => {
@@ -61,11 +87,15 @@ export const calculateStudentFinalGrade = async (courseId, studentId) => {
         abort(404, 'Lớp học chưa được thiết lập cấu hình điểm')
     }
 
+    // 🛡️ NÂNG CẤP: Populate thêm thông tin sinh viên
     const studentGrade = await StudentGrade.findOne({ course: courseId, student: studentId })
+        .populate('student', 'userCode fullName email')
+        
     if (!studentGrade) return null
 
     let totalPercentage = 0
     let finalCalculatedScore = 0
+    const componentDetails = [] // 🛡️ NÂNG CẤP: Mảng chứa chi tiết từng đầu điểm
 
     for (const comp of course.gradeComponents) {
         let actualScore = null
@@ -78,7 +108,7 @@ export const calculateStudentFinalGrade = async (courseId, studentId) => {
                 await studentGrade.save()
             }
         } else if (comp.type === 'ASSIGNMENT') {
-            // 🛡️ LOGIC ƯU TIÊN NHẬP TAY
+            // Logic ưu tiên nhập tay đã chốt
             const savedComp = studentGrade.componentScores.find(c => c.componentId.toString() === comp._id.toString())
             if (savedComp && savedComp.score !== null) {
                 actualScore = savedComp.score 
@@ -88,12 +118,27 @@ export const calculateStudentFinalGrade = async (courseId, studentId) => {
         } else if (comp.type === 'FINAL_EXAM') {
             actualScore = studentGrade.finalExamScore
         } else {
+            // Cho các type còn lại (MIDTERM, OTHER...)
             const savedComp = studentGrade.componentScores.find(c => c.componentId.toString() === comp._id.toString())
             actualScore = savedComp ? savedComp.score : null
         }
 
+        // Đẩy thông tin vào mảng chi tiết
+        componentDetails.push({
+            componentId: comp._id,
+            name: comp.name,
+            type: comp.type,
+            weight: comp.weight,
+            score: actualScore
+        })
+
         if (actualScore === null && comp.isMandatory) {
-            return { status: 'INCOMPLETE', message: `Chưa có điểm cho cột bắt buộc: ${comp.name}` }
+            return { 
+                status: 'INCOMPLETE', 
+                message: `Chưa có điểm cho cột bắt buộc: ${comp.name}`,
+                student: studentGrade.student,
+                components: componentDetails
+            }
         }
 
         if (actualScore !== null) {
@@ -103,9 +148,19 @@ export const calculateStudentFinalGrade = async (courseId, studentId) => {
     }
 
     if (totalPercentage === 100) {
-        return { status: 'COMPLETED', finalScore: Number(finalCalculatedScore.toFixed(2)) }
+        return { 
+            status: 'COMPLETED', 
+            finalScore: Number(finalCalculatedScore.toFixed(2)),
+            student: studentGrade.student, // Trả về info SV
+            components: componentDetails   // Trả về chi tiết điểm
+        }
     }
-    return { status: 'INCOMPLETE', message: 'Tổng % các điểm đã nhập chưa đủ 100%' }
+    return { 
+        status: 'INCOMPLETE', 
+        message: 'Tổng % các điểm đã nhập chưa đủ 100%',
+        student: studentGrade.student,
+        components: componentDetails
+    }
 }
 
 const calculateAttendanceScore = async (courseId, studentId) => {
