@@ -52,7 +52,6 @@ const swaggerSpec = {
         { name: 'Assignment', description: 'Assignment APIs' },
         { name: 'Submission', description: 'Submission APIs' },
         { name: 'Notification', description: 'Notification APIs' },
-        { name: 'Grades', description: 'Grade & Scoring management' },
         { name: 'Test', description: 'Testing APIs' },
     ],
 
@@ -585,7 +584,7 @@ const swaggerSpec = {
             post: {
                 tags: ['Course'],
                 summary: 'Tạo khóa học mới & Cấu trúc điểm',
-                description: 'Chỉ LECTURER mới được phép tạo. Tổng hệ số điểm phải bằng 100%. Bắt buộc có ATTENDANCE và FINAL_EXAM.',
+                description: 'Chỉ LECTURER mới được phép tạo. Thông tin chung nằm trong `courseInfo`, cấu trúc điểm nằm trong `gradeComponents`. Tổng hệ số điểm phải bằng 100%. Muốn thêm các đầu điểm thì đổi `isMandatory: false` thành true.',
                 security: [{ BearerAuth: [] }],
                 requestBody: {
                     required: true,
@@ -593,13 +592,19 @@ const swaggerSpec = {
                         'application/json': {
                             schema: {
                                 type: 'object',
-                                required: ['courseCode', 'courseName', 'semester', 'gradeComponents'],
+                                required: ['courseInfo', 'gradeComponents'],
                                 properties: {
-                                    courseCode: { type: 'string', example: 'INT1339' },
-                                    courseName: { type: 'string', example: 'Lập trình Web' },
-                                    semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
-                                    credits: { type: 'number', example: 3 },
-                                    description: { type: 'string', example: 'Khóa học lập trình NodeJS cơ bản' },
+                                    courseInfo: {
+                                        type: 'object',
+                                        required: ['courseCode', 'courseName', 'semester'],
+                                        properties: {
+                                            courseCode: { type: 'string', example: 'INT1339' },
+                                            courseName: { type: 'string', example: 'Lập trình Web' },
+                                            semester: { type: 'string', example: 'Học kỳ 1 - 2026' },
+                                            credits: { type: 'number', example: 3 },
+                                            description: { type: 'string', example: 'Khóa học lập trình NodeJS cơ bản' }
+                                        }
+                                    },
                                     gradeComponents: {
                                         type: 'array',
                                         items: {
@@ -614,38 +619,21 @@ const swaggerSpec = {
                                     }
                                 }
                             },
-                            // JSON mẫu chuẩn đã chốt với bạn
                             example: {
-                                courseCode: 'INT1339',
-                                courseName: 'Lập trình Web',
-                                semester: 'Học kỳ 1 - 2026',
-                                credits: 3,
-                                description: 'Khóa học lập trình NodeJS cơ bản',
+                                courseInfo: {
+                                    courseCode: 'INT1339',
+                                    courseName: 'Lập trình Web',
+                                    semester: 'Học kỳ 1 - 2026',
+                                    credits: 3,
+                                    description: 'Khóa học lập trình NodeJS cơ bản.'
+                                },
                                 gradeComponents: [
-                                    {
-                                        name: 'Điểm danh (Bắt buộc)',
-                                        type: 'ATTENDANCE',
-                                        weight: 10,
-                                        isMandatory: true
-                                    },
-                                    {
-                                        name: 'Bài tập (Tùy chọn)',
-                                        type: 'ASSIGNMENT',
-                                        weight: 20,
-                                        isMandatory: false  //Đổi thành true nếu muốn bổ sung điểm thành phần 
-                                    },
-                                    {
-                                        name: 'Giữa kỳ (Tùy chọn)',
-                                        type: 'MIDTERM',
-                                        weight: 20,
-                                        isMandatory: false  //Đổi thành true nếu muốn bổ sung điểm thành phần 
-                                    },
-                                    {
-                                        name: 'Cuối kỳ (Bắt buộc)',
-                                        type: 'FINAL_EXAM',
-                                        weight: 50,
-                                        isMandatory: true
-                                    }
+                                    { name: 'Điểm danh (Bắt buộc)', type: 'ATTENDANCE', weight: 10, isMandatory: true },
+                                    { name: 'Bài tập (Tùy chọn), đổi thành `true` nếu muốn sử dụng điểm thành phần này', type: 'ASSIGNMENT', weight: 15, isMandatory: false },
+                                    { name: 'Thuyết trình (Tùy chọn), đổi thành `true` nếu muốn sử dụng điểm thành phần này', type: 'OTHER', weight: 10, isMandatory: false },
+                                    { name: 'Bài tập nhóm (Tùy chọn), đổi thành `true` nếu muốn sử dụng điểm thành phần này', type: 'OTHER', weight: 10, isMandatory: false },
+                                    { name: 'Giữa kỳ (Tùy chọn), đổi thành `true` nếu muốn sử dụng điểm thành phần này', type: 'MIDTERM', weight: 15, isMandatory: false },
+                                    { name: 'Cuối kỳ (Bắt buộc)', type: 'FINAL_EXAM', weight: 40, isMandatory: true }
                                 ]
                             }
                         }
@@ -765,30 +753,12 @@ API chuyên biệt để Giảng viên kéo thả, cập nhật lại cấu trú
                             },
                             example: {
                                 gradeComponents: [
-                                    {
-                                        name: 'Điểm danh (Bắt buộc)',
-                                        type: 'ATTENDANCE',
-                                        weight: 10,
-                                        isMandatory: true
-                                    },
-                                    {
-                                        name: 'Bài tập (Tùy chọn)',
-                                        type: 'ASSIGNMENT',
-                                        weight: 20,
-                                        isMandatory: false  // Đổi thành true nếu muốn bổ sung điểm thành phần 
-                                    },
-                                    {
-                                        name: 'Giữa kỳ (Tùy chọn)',
-                                        type: 'MIDTERM',
-                                        weight: 20,
-                                        isMandatory: false  // Đổi thành true nếu muốn bổ sung điểm thành phần 
-                                    },
-                                    {
-                                        name: 'Cuối kỳ (Bắt buộc)',
-                                        type: 'FINAL_EXAM',
-                                        weight: 50,
-                                        isMandatory: true
-                                    }
+                                    { name: 'Điểm danh (Bắt buộc)', type: 'ATTENDANCE', weight: 10, isMandatory: true },
+                                    { name: 'Bài tập (Tùy chọn), đổi thành `true` nếu muốn sửa dụng điểm thành phần này', type: 'ASSIGNMENT', weight: 15, isMandatory: false },
+                                    { name: 'Thuyết trình (Tùy chọn), đổi thành `true` nếu muốn sửa dụng điểm thành phần này', type: 'OTHER', weight: 10, isMandatory: false },
+                                    { name: 'Bài tập nhóm (Tùy chọn), đổi thành `true` nếu muốn sửa dụng điểm thành phần này', type: 'OTHER', weight: 10, isMandatory: false },
+                                    { name: 'Giữa kỳ (Tùy chọn), đổi thành `true` nếu muốn sửa dụng điểm thành phần này', type: 'MIDTERM', weight: 15, isMandatory: false },
+                                    { name: 'Cuối kỳ (Bắt buộc)', type: 'FINAL_EXAM', weight: 40, isMandatory: true }
                                 ]
                             }
                         }
@@ -806,12 +776,16 @@ API chuyên biệt để Giảng viên kéo thả, cập nhật lại cấu trú
             patch: {
                 tags: ['Course'],
                 summary: 'Nhập/Sửa điểm thành phần (Giảng viên)',
-                description: 'Cập nhật điểm thành phần. Bắn thông báo nếu có sửa đổi. Khóa (403) nếu đã chốt Cuối kỳ.',
+                description: `
+Cập nhật điểm thành phần (Điểm danh, Giữa kỳ...).
+**💡 Lưu ý đối với điểm Bài tập (ASSIGNMENT):** Nếu giảng viên nhập điểm vào cột này, hệ thống sẽ **ưu tiên sử dụng điểm này** thay vì tự động chia trung bình các bài nộp trên hệ thống. (Tính năng ghi đè điểm).
+Bắn thông báo cho sinh viên nếu có sửa đổi. Khóa (403) nếu đã chốt Cuối kỳ.
+                `,
                 security: [{ BearerAuth: [] }],
                 parameters: [
                     { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } },
                     { name: 'studentId', in: 'path', required: true, schema: { type: 'string' } },
-                    { name: 'componentId', in: 'path', required: true, schema: { type: 'string' } }
+                    { name: 'componentId', in: 'path', required: true, schema: { type: 'string' }, description: 'ID của cột điểm cần nhập' }
                 ],
                 requestBody: {
                     required: true,
@@ -826,17 +800,52 @@ API chuyên biệt để Giảng viên kéo thả, cập nhật lại cấu trú
                     }
                 },
                 responses: {
-                    200: { description: 'Cập nhật điểm thành phần thành công' },
-                    403: { description: 'Điểm bị đóng băng hoặc bị khóa xuất' }
+                    200: { 
+                        description: 'Cập nhật điểm thành phần thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Cập nhật thành công',
+                                    data: {
+                                        _id: '69e4a4d1c42dd08c2479d5a7',
+                                        course: '69e4a03f3eaaf459df5c74b9',
+                                        student: '69dda177ecad51ff25621cdc',
+                                        componentScores: [
+                                            {
+                                                componentId: '69e4a03f3eaaf459df5c74ba',
+                                                name: 'Điểm danh (Bắt buộc)',
+                                                score: 9
+                                            },
+                                            {
+                                                componentId: '69e4a03f3eaaf459df5c74bc',
+                                                name: 'Thuyết trình (Tùy chọn)',
+                                                score: 8.5
+                                            }
+                                        ],
+                                        finalExamScore: null,
+                                        isLocked: false,
+                                        isExported: false,
+                                        createdAt: '2026-04-19T09:48:01.897Z',
+                                        updatedAt: '2026-04-19T09:48:59.890Z'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { description: 'Lỗi: Điểm bị đóng băng hoặc đã khóa xuất bảng điểm' },
+                    404: { description: 'Lỗi: Không tìm thấy sinh viên hoặc khóa học' }
                 }
             }
         },
-
+        
         '/api/courses/{courseId}/grades/students/{studentId}/final': {
             patch: {
                 tags: ['Course'],
                 summary: 'Nhập điểm Cuối kỳ & Đóng băng thành phần (Giảng viên)',
-                description: 'Cập nhật điểm Cuối kỳ. Khi nhập thành công, các điểm thành phần bị khóa cứng (isLocked = true).',
+                description: 'Cập nhật điểm Cuối kỳ. Khi nhập thành công, các điểm thành phần của sinh viên này sẽ bị khóa cứng (isLocked = true) để đảm bảo tính toàn vẹn dữ liệu. Bắn thông báo cho sinh viên nếu có sửa đổi.',
                 security: [{ BearerAuth: [] }],
                 parameters: [
                     { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } },
@@ -849,27 +858,142 @@ API chuyên biệt để Giảng viên kéo thả, cập nhật lại cấu trú
                             schema: {
                                 type: 'object',
                                 required: ['score'],
-                                properties: { score: { type: 'number', minimum: 0, maximum: 10, example: 7.0 } }
+                                properties: { score: { type: 'number', minimum: 0, maximum: 10, example: 8.0 } }
                             }
                         }
                     }
                 },
-                responses: { 200: { description: 'Đã khóa điểm thành phần' } }
+                responses: {
+                    200: {
+                        description: 'Cập nhật điểm cuối kỳ thành công và đã khóa điểm thành phần',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Đã cập nhật và khóa',
+                                    data: {
+                                        _id: '69e4a4d1c42dd08c2479d5a7',
+                                        course: '69e4a03f3eaaf459df5c74b9',
+                                        student: '69dda177ecad51ff25621cdc',
+                                        componentScores: [
+                                            {
+                                                componentId: '69e4a03f3eaaf459df5c74ba',
+                                                name: 'Điểm danh (Bắt buộc)',
+                                                score: 9
+                                            },
+                                            {
+                                                componentId: '69e4a03f3eaaf459df5c74bb',
+                                                name: 'Bài tập (Tùy chọn)',
+                                                score: 9
+                                            },
+                                            {
+                                                componentId: '69e4a03f3eaaf459df5c74bc',
+                                                name: 'Thuyết trình (Tùy chọn)',
+                                                score: 8.5
+                                            }
+                                        ],
+                                        finalExamScore: 8, 
+                                        isLocked: true,    
+                                        isExported: false,
+                                        createdAt: '2026-04-19T09:48:01.897Z',
+                                        updatedAt: '2026-04-19T09:55:00.000Z'
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    401: { $ref: '#/components/responses/UnauthorizedError' },
+                    403: { description: 'Lỗi: Điểm bị đóng băng hoặc đã khóa xuất bảng điểm' },
+                    404: { description: 'Lỗi: Không tìm thấy sinh viên hoặc bảng điểm' }
+                }
             },
             get: {
                 tags: ['Course'],
                 summary: 'Xem điểm Tổng kết tự động (Giảng viên/Sinh viên)',
                 description: `
-Tính điểm on-the-fly dựa trên cấu trúc của lớp.
-- Sinh viên chỉ xem được điểm của bản thân.
-- Tự động phạt thi (Cuối kỳ = 0) nếu điểm danh < 7.
+Hệ thống tính điểm on-the-fly dựa trên cấu trúc thực tế của lớp học.
+- **Quyền truy cập:** Giảng viên xem được tất cả, Sinh viên chỉ xem được của chính mình.
+- **Cỗ máy tính điểm thông minh:**
+  + Tự động phạt thi (Cuối kỳ = 0) nếu điểm danh < 7.
+  + Điểm Bài tập (ASSIGNMENT): Ưu tiên lấy điểm giảng viên đã nhập tay (ghi đè). Nếu trống, hệ thống tự động tính trung bình các bài tập hiện có.
+  + Hỗ trợ đầy đủ các đầu điểm tùy chọn (type: OTHER).
+- **Dữ liệu trả về:** Bao gồm thông tin định danh sinh viên và mảng chi tiết từng cột điểm kèm hệ số % tương ứng.
                 `,
                 security: [{ BearerAuth: [] }],
                 parameters: [
                     { name: 'courseId', in: 'path', required: true, schema: { type: 'string' } },
                     { name: 'studentId', in: 'path', required: true, schema: { type: 'string' } }
                 ],
-                responses: { 200: { description: 'Lấy điểm tổng kết thành công' } }
+                responses: { 
+                    200: { 
+                        description: 'Lấy dữ liệu bảng điểm chi tiết thành công',
+                        content: {
+                            'application/json': {
+                                example: {
+                                    status: 200,
+                                    success: true,
+                                    message: 'Thành công',
+                                    data: {
+                                        status: 'COMPLETED',
+                                        finalScore: 7.7,
+                                        student: {
+                                            _id: '69d29...',
+                                            userCode: 'B21DCCN001',
+                                            fullName: 'Nguyễn Văn A',
+                                            email: 'b21dccn001@stu.ptit.edu.vn'
+                                        },
+                                        components: [
+                                            {
+                                                componentId: '65f3a1...',
+                                                name: 'Điểm danh (Bắt buộc)',
+                                                type: 'ATTENDANCE',
+                                                weight: 10,
+                                                score: 8.5
+                                            },
+                                            {
+                                                componentId: '65f3a2...',
+                                                name: 'Bài tập (Tùy chọn)',
+                                                type: 'ASSIGNMENT',
+                                                weight: 15,
+                                                score: 9.0
+                                            },
+                                            {
+                                                componentId: '65f3a3...',
+                                                name: 'Thuyết trình (Tùy chọn)',
+                                                type: 'OTHER',
+                                                weight: 10,
+                                                score: 7.5
+                                            },
+                                            {
+                                                componentId: '65f3a4...',
+                                                name: 'Bài tập nhóm (Tùy chọn)',
+                                                type: 'OTHER',
+                                                weight: 10,
+                                                score: 7.5
+                                            },
+                                            {
+                                                componentId: '65f3a5...',
+                                                name: 'Giữa kỳ (Tùy chọn)',
+                                                type: 'MIDTERM',
+                                                weight: 15,
+                                                score: 8.0
+                                            },
+                                            {
+                                                componentId: '65f3a6...',
+                                                name: 'Cuối kỳ (Bắt buộc)',
+                                                type: 'FINAL_EXAM',
+                                                weight: 40,
+                                                score: 7.0
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { description: 'Không tìm thấy dữ liệu bảng điểm' }
+                }
             }
         },
         // ==========================================

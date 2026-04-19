@@ -58,9 +58,12 @@ export const validateGradeComponents = (components) => {
 }
 
 export const createCourseService = async (data) => {
-    // 🛡️ MỚI THÊM: Nhận thêm gradeComponents từ payload
-    const { courseCode, courseName, semester, credits, description, lecturerId, gradeComponents } = data
-
+    // Tách dữ liệu từ cấu trúc gộp (courseInfo)
+    const { courseInfo, gradeComponents, lecturerId } = data
+    
+    // Nếu không truyền courseInfo thì gán object rỗng để không bị lỗi undefined
+    const { courseCode, courseName, semester, credits, description } = courseInfo || {}
+    
     if (!courseCode || !courseName || !semester) {
         abort(400, 'Mã khóa học, tên khóa học và học kỳ là bắt buộc')
     }
