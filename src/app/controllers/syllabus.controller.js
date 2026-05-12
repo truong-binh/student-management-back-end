@@ -2,37 +2,30 @@ import { syllabusService } from '../services/syllabus.service.js'
 import Course from '@/models/course'
 import { notifySyllabusNew } from '../services/notification.service'
 
-const isLecturerOfCourse = async (userId, courseId) => {
-    const course = await Course.findById(courseId)
-    if (!course) return false
-    return course.lecturerId.toString() === userId.toString()
-}
-
-// [GET] /:courseId/syllabus
+// [GET] /:courseId/syllabus - Xem đề cương
 export const getSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
-        const syllabus = await syllabusService.getSyllabusByCourseId(courseId)
+        const userId = req.user?.id
+        
+        // Service kiểm tra xem user có được phép xem hay không
+        const syllabus = await syllabusService.getSyllabusByCourseId(courseId, userId)
+        // Trả về object rỗng nếu không có đề cương (không trả 404)
         res.status(200).json({ success: true, data: syllabus || {} })
     } catch (error) {
         next(error)
     }
 }
 
-// [POST] /:courseId/syllabus
+// [POST] /:courseId/syllabus - Tải lên đề cương
 export const uploadSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
         const userId = req.user?.id
-
-        const isLecturer = await isLecturerOfCourse(userId, courseId)
-        if (!isLecturer) {
-            return res.status(403).json({ success: false, message: 'Only course lecturer can upload syllabus' })
-        }
-
         const file = req.files?.[0]
+
         if (!file) {
-            return res.status(400).json({ success: false, message: 'No file provided' })
+            return res.status(400).json({ success: false, message: 'Vui lòng chọn file để tải lên' })
         }
 
         const syllabusData = {
@@ -41,35 +34,21 @@ export const uploadSyllabus = async (req, res, next) => {
             publicId: file.filename,
         }
 
-        // createSyllabus tự xử lý: nếu đã có thì update, chưa có thì create
-        const existingBefore = await syllabusService.getSyllabusByCourseId(courseId)
-        const isUpdate = !!existingBefore
-
-        const syllabus = await syllabusService.createSyllabus(courseId, syllabusData)
-
-        // 👇 Thông báo SV (fire-and-forget)
-        notifySyllabusNew({ courseId, isUpdate }).catch((err) =>
-            console.error('[Notification] notifySyllabusNew failed:', err)
-        )
-
+        // Service kiểm tra quyền của giảng viên
+        const syllabus = await syllabusService.createSyllabus(courseId, userId, syllabusData)
         res.status(201).json({ success: true, data: syllabus })
     } catch (error) {
         next(error)
     }
 }
 
-// [PATCH] /:courseId/syllabus
+// [PATCH] /:courseId/syllabus - Cập nhật đề cương
 export const updateSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
         const userId = req.user?.id
-
-        const isLecturer = await isLecturerOfCourse(userId, courseId)
-        if (!isLecturer) {
-            return res.status(403).json({ success: false, message: 'Only course lecturer can update syllabus' })
-        }
-
         const file = req.files?.[0]
+
         const updateData = {}
         if (req.body.title) updateData.title = req.body.title
         if (file) {
@@ -77,31 +56,23 @@ export const updateSyllabus = async (req, res, next) => {
             updateData.publicId = file.filename
         }
 
-        const syllabus = await syllabusService.updateSyllabus(courseId, updateData)
-
-        notifySyllabusNew({ courseId, isUpdate: true }).catch((err) =>
-            console.error('[Notification] notifySyllabusNew failed:', err)
-        )
-
+        // Service kiểm tra quyền của giảng viên
+        const syllabus = await syllabusService.updateSyllabus(courseId, userId, updateData)
         res.status(200).json({ success: true, data: syllabus })
     } catch (error) {
         next(error)
     }
 }
 
-// [DELETE] /:courseId/syllabus
+// [DELETE] /:courseId/syllabus - Xóa đề cương
 export const deleteSyllabus = async (req, res, next) => {
     try {
         const { courseId } = req.params
         const userId = req.user?.id
 
-        const isLecturer = await isLecturerOfCourse(userId, courseId)
-        if (!isLecturer) {
-            return res.status(403).json({ success: false, message: 'Only course lecturer can delete syllabus' })
-        }
-
-        await syllabusService.deleteSyllabus(courseId)
-        res.status(200).json({ success: true, message: 'Syllabus deleted' })
+        // Service kiểm tra quyền của giảng viên
+        await syllabusService.deleteSyllabus(courseId, userId)
+        res.status(200).json({ success: true, message: 'Đã xóa đề cương thành công' })
     } catch (error) {
         next(error)
     }
