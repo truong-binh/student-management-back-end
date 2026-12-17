@@ -342,7 +342,8 @@ class SubmissionService {
                 Authorization: `Bearer ${apiKey}`,
             },
             body: JSON.stringify({
-                model: 'llama-3.3-70b-versatile',
+                // llama-3.3-70b-versatile đã bị Groq gỡ (model_not_found); cho phép đổi qua env
+                model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.2,
             }),
